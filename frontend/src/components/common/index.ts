@@ -4,6 +4,7 @@ export { SimulationBanner } from './SimulationBanner';
 export { FunnelChart } from './FunnelChart';
 export { FunnelStageCard } from './FunnelStageCard';
 export { CaseTable } from './CaseTable';
+export { RecoveryQueueTable } from './RecoveryQueueTable';
 export {
   RecoveryStatusBadge,
   RiskBadge,

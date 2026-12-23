@@ -340,20 +340,13 @@ export interface ImpactMetric {
   is_simulation: boolean;
 }
 
-/** Impact Report Response */
+/** Impact Report Response (GET /dashboard/impact-report) */
 export interface ImpactReportResponse {
-  metrics: ImpactMetric[];
-  baseline_cohort: string;
-  recovery_cohort: string;
-  generated_at: string;
+  cohort: string;
+  period: { from: string | null; to: string | null };
   is_simulation: boolean;
-  total_recovered?: number;
-  recovery_rate?: number;
-  first_transactions?: number;
-  estimated_revenue_recovery?: number;
-  by_reason?: Array<{ reason: string; total: number; recovered: number; rate: number }>;
-  by_priority?: Array<{ priority: string; total: number; recovered: number; avg_time: number }>;
-  by_fraud_risk?: Array<{ risk: 'low' | 'medium' | 'high'; total: number; recovered: number }>;
+  metrics: Record<string, { numerator?: number; denominator?: number; value?: number; label: string }>;
+  warning: string;
 }
 
 /** Funnel Comparison */

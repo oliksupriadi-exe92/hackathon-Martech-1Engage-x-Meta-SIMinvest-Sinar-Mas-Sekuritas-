@@ -318,8 +318,8 @@ feat(phase4): implement AI Agent & WhatsApp Simulator backend
 2. Daftar Kasus Recovery dengan filter ✅ SELESAI
 3. Detail Kasus (alasan, Recovery Score, Fraud Risk, timeline pesan) ✅ SELESAI
 4. WhatsApp Simulator ✅ SELESAI
-5. Recovery Queue untuk staf — TODO
-6. Laporan Dampak — TODO
+5. Recovery Queue untuk staf ✅ SELESAI
+6. Laporan Dampak ✅ SELESAI
 
 ### Halaman 1 — Dashboard Funnel ✅ SELESAI
 **Tanggal:** 2026-12-23
@@ -367,6 +367,27 @@ Yang Telah Diselesaikan:
 - [x] Dihapus panggilan endpoint non-eksisten (`useRecoveryCases`, `useSimulatorClassify`, `useSimulatorFraud`, `useSimulatorOrchestrate`, `useValidateSubmission`)
 - [x] `npm run build` ✅ lolos (tsc + vite)
 
+### Halaman 5 — Recovery Queue untuk Staf ✅ SELESAI
+**Tanggal:** 2026-12-23
+
+Yang Telah Diselesaikan:
+- [x] `RecoveryQueue.tsx`: ditulis ulang menggunakan hanya endpoint yang ada — `useApplicants` dengan `recovery_state='human_review'` (per UI_DEMO.md §1.7: `GET /api/v1/applicants?recovery_state=human_review`), `useRecoveryQueueSummary` (summary cards per prioritas), `useTakeOverCase` (tombol "Ambil"), `useStaffDecision` (keputusan staf via `/decision`)
+- [x] `RecoveryQueueTable.tsx` (baru): komponen tabel antrian dengan kolom Prioritas | Case | Pendaftar | Reason Internal | Risk (internal, hanya staf) | Umur | Aksi, sesuai wireframe UI_DEMO.md §1.7
+- [x] `components/common/index.ts`: export `RecoveryQueueTable`
+- [x] Filter bar: Prioritas, Belum Diambil, Alasan, Reset, chip filter aktif yang dapat dihapus satu per satu
+- [x] Detail modal: menampilkan case_ref, applicant status, recovery state, fraud risk internal, alasan; tombol "Beri Keputusan Staff" buka `StaffDecisionModal`
+- [x] `StaffDecisionModal`: keputusan approve_recovery / request_more_info / close_case / allow_recovery dengan catatan wajib
+- [x] `npm run build` ✅ lolos (tsc + vite)
+
+### Halaman 6 — Laporan Dampak ✅ SELESAI
+**Tanggal:** 2026-12-23
+
+Yang Telah Diselesaikan:
+- [x] `ImpactReport.tsx`: ditulis ulang per UI_DEMO.md §1.8 — `SimulationBanner`, `ImpactCard` (4 metrik: KYC Completion, Recovery Ditolak, First Transaction, CAC per User dengan before/after), `BeforeAfterFunnel` dengan `afterAvailable={false}` menampilkan "Belum tersedia" untuk AFTER, filter bar cohort + tombol Refresh
+- [x] `ImpactReport.tsx`: terhubung ke `GET /dashboard/impact-report` via `useImpactReport`; menampilkan `warning` dari backend jika ada; card cohort berisi cohort + catatan bahwa data simulasi
+- [x] `types/api.ts`: `ImpactReportResponse` disesuaikan dengan respons backend (`cohort`, `period`, `is_simulation`, `metrics` sebagai dict, `warning`) — field lama (`baseline_cohort`, `total_recovered`, dst.) tidak pernah digunakan, dihapus
+- [x] `npm run build` ✅ lolos (tsc + vite)
+
 ### Cara Menjalankan & Test
 ```powershell
 # Backend (terminal 1)
@@ -388,6 +409,4 @@ npm run build
 ```
 
 ### Masalah Terbuka / Next Steps
-- [ ] Halaman 5: Recovery Queue untuk staf (RecoveryQueueTable)
-- [ ] Halaman 6: Laporan Dampak (ImpactCard, BeforeAfterFunnel dengan "Belum tersedia" untuk AFTER)
 - [ ] Non-existent endpoint yang dipanggil frontend (GET /recovery-cases, POST /simulator/classify|fraud|orchestrate, GET /dashboard/funnel-comparison, POST /simulator/kyc-rejected) perlu disesuaikan sebelum halaman terkait digunakan
