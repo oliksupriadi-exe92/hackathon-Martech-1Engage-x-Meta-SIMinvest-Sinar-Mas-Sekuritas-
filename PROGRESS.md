@@ -317,7 +317,7 @@ feat(phase4): implement AI Agent & WhatsApp Simulator backend
 1. Dashboard Funnel ✅ SELESAI
 2. Daftar Kasus Recovery dengan filter ✅ SELESAI
 3. Detail Kasus (alasan, Recovery Score, Fraud Risk, timeline pesan) ✅ SELESAI
-4. WhatsApp Simulator — TODO
+4. WhatsApp Simulator ✅ SELESAI
 5. Recovery Queue untuk staf — TODO
 6. Laporan Dampak — TODO
 
@@ -355,6 +355,18 @@ Yang Telah Diselesaikan:
 - [x] `types/api.ts`: tambah field opsional `funnel_events?: FunnelEvent[]` pada `RecoveryCaseDetail`
 - [x] `npm run build` ✅ lolos (tsc + vite)
 
+### Halaman 4 — WhatsApp Simulator ✅ SELESAI
+**Tanggal:** 2026-12-23
+
+Yang Telah Diselesaikan:
+- [x] `Simulator.tsx`: ditulis ulang menggunakan hanya endpoint yang ada — `useApplicants` (selector pendaftar yang punya `recovery_case_id`), `useRecoveryCase` (detail kasus: `case_ref`, status pendaftar, recovery state, alasan), `useSendMessage` (kirim pesan agent), `useKYCResubmission` (unggah KTP dummy), `useEscalateCase` (bantuan staf), `useSimulatorWebhook` (webhook `opt_out` / `button_clicked` / `message_received`)
+- [x] Chat WhatsApp dengan `ChatBubble` per pesan (direction, sender_type, content, sent_at, delivery_status, is_internal, template_key)
+- [x] `ChatActionButtons` dengan aksi berdasarkan recovery state (resubmit_document, funding_guidance, first_transaction_guidance, request_human, opt_out) + tombol "Berhenti Pesan"
+- [x] Menampilkan applicant `status` dan recovery `state` secara eksplisit (badge status berwarna, `RecoveryStatusBadge`, `ReasonTag`)
+- [x] Panel payload webhook terakhir untuk debugging simulasi
+- [x] Dihapus panggilan endpoint non-eksisten (`useRecoveryCases`, `useSimulatorClassify`, `useSimulatorFraud`, `useSimulatorOrchestrate`, `useValidateSubmission`)
+- [x] `npm run build` ✅ lolos (tsc + vite)
+
 ### Cara Menjalankan & Test
 ```powershell
 # Backend (terminal 1)
@@ -376,7 +388,6 @@ npm run build
 ```
 
 ### Masalah Terbuka / Next Steps
-- [ ] Halaman 4: WhatsApp Simulator
 - [ ] Halaman 5: Recovery Queue untuk staf (RecoveryQueueTable)
 - [ ] Halaman 6: Laporan Dampak (ImpactCard, BeforeAfterFunnel dengan "Belum tersedia" untuk AFTER)
 - [ ] Non-existent endpoint yang dipanggil frontend (GET /recovery-cases, POST /simulator/classify|fraud|orchestrate, GET /dashboard/funnel-comparison, POST /simulator/kyc-rejected) perlu disesuaikan sebelum halaman terkait digunakan

@@ -1,400 +1,372 @@
 /** WhatsApp Simulator Page */
 
-import { useState } from 'react';
-import { SimulationBanner, ChatBubble, ChatActionButtons, FraudShieldPanel, RecoveryStatusBadge, PriorityBadge, RiskBadge, ReasonTag } from '@/components/common';
+import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { cn } from '@/utils/helpers';
+import {
+  SimulationBanner,
+  ChatBubble,
+  ChatActionButtons,
+  RecoveryStatusBadge,
+  ReasonTag,
+} from '@/components/common';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
-import { useApplicants, useRecoveryCases, useSimulatorWebhook, useSimulatorClassify, useSimulatorFraud, useSimulatorOrchestrate } from '@/hooks/useApi';
-import { getRecoveryStateLabel } from '@/utils/helpers';
-import type { RecoveryState, FraudRisk } from '@/types/api';
-import { Send, Zap, Shield, FileText, MessageSquare, X, ChevronDown } from 'lucide-react';
+import { useApplicants, useRecoveryCase, useSendMessage, useKYCResubmission, useEscalateCase, useSimulatorWebhook } from '@/hooks/useApi';
 
-const EVENT_TYPES: { value: string; label: string }[] = [
-  { value: 'message_received', label: 'Pesan Teks' },
-  { value: 'document_uploaded', label: 'Upload Dokumen (KTP)' },
-  { value: 'button_clicked', label: 'Klik Tombol (Resubmit/Human/Opt-out)' },
-  { value: 'opt_out', label: 'Opt-out' },
-];
+import {
+  getApplicantStatusClasses,
+  getApplicantStatusLabel,
+} from '@/utils/helpers';
+import type { RecoveryState, WhatsAppMessage } from '@/types/api';
+import { Send, MessageSquare, FileText, HelpCircle, XCircle, ArrowLeft, RefreshCw } from 'lucide-react';
 
 export function Simulator() {
-  const { data: applicants } = useApplicants();
-  const { data: recoveryCases } = useRecoveryCases();
+  const navigate = useNavigate();
+  const { data: applicants, loading: applicantsLoading, error: applicantsError, refetch: refetchApplicants } = useApplicants();
 
   const [selectedApplicantId, setSelectedApplicantId] = useState<string>('');
-  const [selectedCaseId, setSelectedCaseId] = useState<string>('');
-  const [eventType, setEventType] = useState<'message_received' | 'document_uploaded' | 'button_clicked' | 'opt_out'>('message_received');
   const [messageText, setMessageText] = useState('');
-  const [buttonAction, setButtonAction] = useState<'resubmit_document' | 'request_human' | 'opt_out' | 'funding_guidance' | 'first_transaction_guidance'>('resubmit_document');
   const [webhookPayload, setWebhookPayload] = useState<string>('');
   const [showPayload, setShowPayload] = useState(false);
-  const [activeResultTab, setActiveResultTab] = useState<'classify' | 'fraud' | 'orchestrate'>('classify');
-  const handleResultTabChange = (value: string) => setActiveResultTab(value as 'classify' | 'fraud' | 'orchestrate');
 
-  const [classifyResult, setClassifyResult] = useState<any>(null);
-  const [fraudResult, setFraudResult] = useState<any>(null);
-  const [orchestrateResult, setOrchestrateResult] = useState<any>(null);
+  const selectedApplicant = applicants?.items?.find((a) => a.id === selectedApplicantId);
+  const caseId = selectedApplicant?.recovery_case_id || '';
 
-  const { execute: sendWebhook, loading: sending } = useSimulatorWebhook();
-  const { execute: classify, loading: classifying } = useSimulatorClassify();
-  const { execute: fraud, loading: frauding } = useSimulatorFraud();
-  const { execute: orchestrate, loading: orchestrating } = useSimulatorOrchestrate();
+  const { data: recoveryCase, loading: caseLoading, error: caseError, refetch: refetchCase } = useRecoveryCase(caseId ?? null);
 
-  const selectedApplicant = applicants?.items?.find(a => a.id === selectedApplicantId);
-  const selectedCase = recoveryCases?.find(c => c.id === selectedCaseId);
+  const { execute: sendMessage, loading: sendingMessage } = useSendMessage();
+  const { execute: submitResubmission, loading: resubmitting } = useKYCResubmission();
+  const { execute: escalateCase, loading: escalating } = useEscalateCase();
+  const { execute: sendWebhook, loading: sendingWebhook } = useSimulatorWebhook();
 
-  const handleSendWebhook = async () => {
-    if (!selectedCaseId || !selectedApplicant) return;
+  const messages: WhatsAppMessage[] = recoveryCase?.messages ?? [];
+  const isLoading = applicantsLoading || caseLoading;
 
-    // Get or create conversation for the case
-    const conversationId = selectedCase?.whatsapp_conversation?.id || crypto.randomUUID();
+  if (applicantsError) {
+    return (
+      <div className="space-y-4">
+        <SimulationBanner />
+        <div className="text-center py-12">
+          <p className="text-red-600">Gagal memuat daftar pendaftar</p>
+          <p className="text-slate-500 mt-1">{applicantsError.message}</p>
+          <Button variant="primary" onClick={refetchApplicants} className="mt-4">Coba Lagi</Button>
+        </div>
+      </div>
+    );
+  }
 
-    let payload: Record<string, unknown> = {};
-    const currentEventType = eventType;
+  if (caseError) {
+    return (
+      <div className="space-y-4">
+        <SimulationBanner />
+        <div className="text-center py-12">
+          <p className="text-red-600">Gagal memuat detail kasus</p>
+          <p className="text-slate-500 mt-1">{caseError.message}</p>
+          <Button variant="primary" onClick={() => setSelectedApplicantId('')} className="mt-4">Pilih Pendaftar Lain</Button>
+        </div>
+      </div>
+    );
+  }
 
-    switch (eventType) {
-      case 'message_received':
-        payload = { content: messageText };
-        break;
-      case 'document_uploaded':
-        payload = { document_type: 'ktp', file_ref: 'dummy/file.jpg' };
-        break;
-      case 'button_clicked':
-        payload = { action_key: buttonAction };
-        break;
-      case 'opt_out':
-        payload = {};
-        break;
+  const handleSendMessage = async () => {
+    if (!caseId || !messageText.trim()) return;
+    try {
+      await sendMessage(caseId, { sender_type: 'agent', content: messageText });
+      setMessageText('');
+      await refetchCase();
+    } catch {
+      // error already logged by api interceptor
     }
+  };
 
-    const webhookData = {
+  const handleUploadKTP = async () => {
+    if (!selectedApplicant) return;
+    try {
+      await submitResubmission(selectedApplicant.id, {
+        document_type: 'ktp',
+        file_ref: `dummy/${selectedApplicant.external_ref}/ktp-clear.jpg`,
+        quality_check: 'clear',
+      });
+      await refetchCase();
+    } catch {
+      // error logged by api interceptor
+    }
+  };
+
+  const handleEscalate = async () => {
+    if (!caseId) return;
+    try {
+      await escalateCase(caseId, 'Permintaan bantuan staf melalui WhatsApp Simulator');
+      await refetchCase();
+    } catch {
+      // error logged by api interceptor
+    }
+  };
+
+  const handleOptOut = async () => {
+    if (!caseId || !selectedApplicant) return;
+    const conversationId = recoveryCase?.conversation?.id || crypto.randomUUID();
+    await sendWebhook({
       event_id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
       idempotency_key: `idem_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
-      channel: 'whatsapp_simulator' as const,
-      event_type: currentEventType,
+      channel: 'whatsapp_simulator',
+      event_type: 'opt_out',
       conversation_id: conversationId,
       applicant_id: selectedApplicant.id,
-      payload,
+      payload: {},
       occurred_at: new Date().toISOString(),
-    };
-
-    setWebhookPayload(JSON.stringify(webhookData, null, 2));
-
-    await sendWebhook(webhookData);
-    setMessageText('');
+    });
+    await refetchCase();
   };
 
-  const handleClassify = async () => {
-    if (!selectedApplicantId) return;
-    const result = await classify({ applicant_id: selectedApplicantId });
-    setClassifyResult(result);
+  const handleChatAction = async (action: string) => {
+    if (!caseId || !selectedApplicant) return;
+    const conversationId = recoveryCase?.conversation?.id || crypto.randomUUID();
+    await sendWebhook({
+      event_id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+      idempotency_key: `idem_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
+      channel: 'whatsapp_simulator',
+      event_type: 'button_clicked',
+      conversation_id: conversationId,
+      applicant_id: selectedApplicant.id,
+      payload: { action_key: action },
+      occurred_at: new Date().toISOString(),
+    });
+    await refetchCase();
   };
 
-  const handleFraud = async () => {
-    if (!selectedApplicantId) return;
-    const result = await fraud({ applicant_id: selectedApplicantId });
-    setFraudResult(result);
-  };
+  const caseRef = recoveryCase?.case_ref || (selectedApplicant?.recovery_case_ref || '-');
+  const applicantStatus = selectedApplicant?.status;
+  const recoveryState = recoveryCase?.state;
 
-  const handleOrchestrate = async () => {
-    if (!selectedApplicantId) return;
-    const result = await orchestrate({ applicant_id: selectedApplicantId });
-    setOrchestrateResult(result);
-  };
-
-  const handleFullFlow = async () => {
-    if (!selectedApplicantId) return;
-    const c = await classify({ applicant_id: selectedApplicantId });
-    setClassifyResult(c);
-    const f = await fraud({ applicant_id: selectedApplicantId });
-    setFraudResult(f);
-    const o = await orchestrate({ applicant_id: selectedApplicantId });
-    setOrchestrateResult(o);
-  };
+  useEffect(() => {
+    setWebhookPayload('');
+  }, [caseId]);
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">WhatsApp Simulator</h1>
-          <p className="text-slate-500 mt-1">Simulasikan alur webhook WhatsApp dan uji detection engine</p>
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="sm" onClick={() => navigate('/cases')} leftIcon={<ArrowLeft className="h-4 w-4" />}>
+            Kembali
+          </Button>
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">WhatsApp Simulator</h1>
+            <p className="text-slate-500 mt-1">
+              Simulasi chat WhatsApp untuk kasus <span className="font-mono text-brand-700">{caseRef}</span>
+            </p>
+          </div>
         </div>
+        <Button variant="secondary" onClick={refetchCase} disabled={isLoading || !caseId} leftIcon={<RefreshCw className="h-4 w-4" />}>
+          Refresh
+        </Button>
       </div>
 
       <SimulationBanner />
 
-      {/* Selection Panel */}
-      <Card variant="elevated" padding="lg">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">Pilih Pendaftar</label>
-            <Select
-              value={selectedApplicantId}
-              onChange={(e) => setSelectedApplicantId(e.target.value)}
-              options={[
-                { value: '', label: '— Pilih Pendaftar —' },
-                ...(applicants?.items || []).map(a => ({ value: a.id, label: `${a.full_name} (${a.email})` })),
-              ]}
-              className="w-full"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">Pilih Kasus Recovery</label>
-            <Select
-              value={selectedCaseId}
-              onChange={(e) => setSelectedCaseId(e.target.value)}
-              options={[
-                { value: '', label: '— Pilih Kasus —' },
-                ...(recoveryCases || []).map(c => ({ value: c.id, label: `${c.id.slice(0,8)} - ${getRecoveryStateLabel(c.state)}` })),
-              ]}
-              className="w-full"
-              disabled={!selectedApplicantId}
-            />
-          </div>
-          <div className="sm:col-span-2 lg:col-span-1">
-            <label className="block text-sm font-medium text-slate-700 mb-2">Tipe Event</label>
-            <Select
-              value={eventType}
-              onChange={(e) => setEventType(e.target.value as 'message_received' | 'document_uploaded' | 'button_clicked' | 'opt_out')}
-              options={EVENT_TYPES}
-              className="w-full"
-            />
-          </div>
+      {isLoading && (
+        <div className="flex justify-center py-12">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" />
         </div>
-
-        {/* Applicant Info */}
-        {selectedApplicant && (
-          <div className="mt-4 p-4 bg-slate-50 rounded-lg">
-            <div className="flex flex-wrap gap-4 text-sm">
-              <span className="font-medium">Nama:</span> <span>{selectedApplicant.full_name}</span>
-              <span className="font-medium">Email:</span> <span>{selectedApplicant.email}</span>
-              <span className="font-medium">Telepon:</span> <span>{selectedApplicant.phone || '-'}</span>
-            </div>
-          </div>
-        )}
-
-        {/* Case Info */}
-        {selectedCase && (
-          <div className="mt-4 p-4 bg-slate-50 rounded-lg">
-            <div className="flex flex-wrap gap-4 text-sm">
-              <span className="font-medium">Status:</span>
-              <RecoveryStatusBadge state={selectedCase.state} />
-              <span className="font-medium">Prioritas:</span>
-              <PriorityBadge priority={selectedCase.priority} />
-              <span className="font-medium">Risiko:</span>
-              <RiskBadge level={selectedCase.fraud_risk} />
-              {selectedCase.reason_codes && selectedCase.reason_codes.length > 0 && (
-                <>
-                  <span className="font-medium">Alasan:</span>
-                  <div className="flex gap-1 flex-wrap">
-                    {selectedCase.reason_codes.map((code, i) => (
-                      <ReasonTag key={i} reasonCode={code} />
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Message Input */}
-        <div className="mt-4 space-y-3">
-          {(eventType === 'message_received') && (
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Pesan Teks</label>
-              <textarea
-                value={messageText}
-                onChange={(e) => setMessageText(e.target.value)}
-                placeholder="Ketik pesan simulasi..."
-                className="w-full p-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
-                rows={3}
-              />
-            </div>
-          )}
-
-          {(eventType === 'document_uploaded') && (
-            <div>
-              <p className="text-sm text-slate-500">Menggunakan dokumen simulasi default (KTP.pdf)</p>
-            </div>
-          )}
-
-          {(eventType === 'button_clicked') && (
-            <div className="space-y-3">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Aksi Tombol</label>
-                <Select
-                  value={buttonAction}
-                  onChange={(e) => setButtonAction(e.target.value as 'resubmit_document' | 'request_human' | 'opt_out' | 'funding_guidance' | 'first_transaction_guidance')}
-                  options={[
-                    { value: 'resubmit_document', label: 'Unggah Ulang Dokumen' },
-                    { value: 'request_human', label: 'Minta Bantuan Staf' },
-                    { value: 'opt_out', label: 'Berhenti Pesan (Opt-out)' },
-                    { value: 'funding_guidance', label: 'Panduan Pendanaan' },
-                    { value: 'first_transaction_guidance', label: 'Panduan Transaksi Pertama' },
-                  ]}
-                  className="w-full"
-                />
-              </div>
-            </div>
-          )}
-
-          {(eventType === 'opt_out') && (
-            <div>
-              <p className="text-sm text-slate-500">User memilih berhenti menerima pesan recovery (opt-out)</p>
-            </div>
-          )}
-
-          <Button
-            variant="primary"
-            size="lg"
-            className="w-full"
-            onClick={handleSendWebhook}
-            disabled={sending || !selectedCaseId || (eventType === 'message_received' && !messageText.trim())}
-            leftIcon={<Send className="h-4 w-4" />}
-          >
-            {sending ? 'Mengirim...' : 'Kirim Webhook'}
-          </Button>
-        </div>
-      </Card>
-
-      {/* Detection Engine Buttons */}
-      <Card variant="elevated" padding="lg">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Zap className="h-5 w-5" />
-            Detection Engine
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap gap-3">
-            <Button
-              variant="secondary"
-              onClick={handleClassify}
-              disabled={classifying || !selectedApplicantId}
-              leftIcon={<FileText className="h-4 w-4" />}
-            >
-              {classifying ? 'Mengklasifikasi...' : 'Klasifikasi KYC'}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={handleFraud}
-              disabled={frauding || !selectedApplicantId}
-              leftIcon={<Shield className="h-4 w-4" />}
-            >
-              {frauding ? 'Menganalisis...' : 'FraudShield'}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={handleOrchestrate}
-              disabled={orchestrating || !selectedApplicantId}
-              leftIcon={<Zap className="h-4 w-4" />}
-            >
-              {orchestrating ? 'Mengorkestrasi...' : 'Orkestrasi Recovery'}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={handleFullFlow}
-              disabled={classifying || frauding || orchestrating || !selectedApplicantId}
-              leftIcon={<Zap className="h-4 w-4" />}
-            >
-              {(classifying || frauding || orchestrating) ? 'Menjalankan Alur Penuh...' : 'Jalankan Alur Penuh (Seed → Classify → Fraud → Orchestrate)'}
-            </Button>
-          </div>
-
-          {/* Results Tabs */}
-          {(classifyResult || fraudResult || orchestrateResult) && (
-            <Tabs value={activeResultTab} onValueChange={handleResultTabChange} className="mt-4">
-              <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="classify" disabled={!classifyResult}>Klasifikasi</TabsTrigger>
-                <TabsTrigger value="fraud" disabled={!fraudResult}>FraudShield</TabsTrigger>
-                <TabsTrigger value="orchestrate" disabled={!orchestrateResult}>Orkestrasi</TabsTrigger>
-              </TabsList>
-
-              <TabsContent value="classify" className="mt-4">
-                <pre className="bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto text-sm max-h-96">
-                  {JSON.stringify(classifyResult, null, 2)}
-                </pre>
-              </TabsContent>
-
-              <TabsContent value="fraud" className="mt-4">
-                {fraudResult && (
-                  <FraudShieldPanel
-                    classification={fraudResult.classification || 'needs_more_information'}
-                    fraudRisk={fraudResult.fraud_risk}
-                    signals={fraudResult.signals || []}
-                    isInternal={true}
-                  />
-                )}
-              </TabsContent>
-
-              <TabsContent value="orchestrate" className="mt-4">
-                <pre className="bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto text-sm max-h-96">
-                  {JSON.stringify(orchestrateResult, null, 2)}
-                </pre>
-              </TabsContent>
-            </Tabs>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Webhook Payload */}
-      {webhookPayload && (
-        <Card variant="elevated">
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Payload Webhook Terkirim</CardTitle>
-            <Button variant="ghost" size="sm" onClick={() => setShowPayload(!showPayload)}>
-              {showPayload ? <X className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            </Button>
-          </CardHeader>
-          {showPayload && (
-            <CardContent>
-              <pre className="bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto text-sm max-h-96">
-                {webhookPayload}
-              </pre>
-            </CardContent>
-          )}
-        </Card>
       )}
 
-      {/* Chat Preview (if case selected) */}
-      {selectedCase && selectedCase.whatsapp_conversation?.messages && (
-        <Card variant="elevated" className="h-[500px] flex flex-col">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <MessageSquare className="h-5 w-5" />
-              Preview Chat WhatsApp
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex-1 overflow-y-auto space-y-3">
-            {selectedCase.whatsapp_conversation.messages.map((msg, i) => (
-              <ChatBubble
-                key={i}
-                direction={msg.direction}
-                senderType={msg.sender_type}
-                content={msg.content}
-                sentAt={msg.sent_at}
-                deliveryStatus={msg.delivery_status}
-                isInternal={msg.is_internal}
-                templateKey={msg.template_key}
-              />
-            ))}
-          </CardContent>
-          <CardFooter className="border-t">
-            <ChatActionButtons
-              actions={getAvailableActions(selectedCase.state, selectedCase.fraud_risk)}
-              disabled={sending}
-              onAction={handleChatAction}
-            />
-          </CardFooter>
-        </Card>
+      {!isLoading && (
+        <>
+          {/* Pilih Pendaftar */}
+          <Card variant="elevated" padding="lg">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <label className="block text-sm font-medium text-slate-700 mb-2">Pilih Pendaftar</label>
+                <Select
+                  value={selectedApplicantId}
+                  onChange={(e) => {
+                    setSelectedApplicantId(e.target.value);
+                    setWebhookPayload('');
+                  }}
+                  options={[
+                    { value: '', label: '— Pilih Pendaftar —' },
+                    ...(applicants?.items || [])
+                      .filter((a) => Boolean(a.recovery_case_id))
+                      .map((a) => ({ value: a.id, label: `${a.full_name} (${a.external_ref})` })),
+                  ]}
+                  className="w-full"
+                  disabled={isLoading}
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  Hanya pendaftar yang memiliki kasus recovery yang ditampilkan.
+                </p>
+              </div>
+              {selectedApplicant && (
+                <div className="flex flex-col gap-2 text-sm">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">Nama:</span> <span>{selectedApplicant.full_name}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">Referensi:</span> <span className="font-mono">{selectedApplicant.external_ref}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">Status Pendaftar:</span>
+                    <span className={cn('px-2 py-0.5 rounded text-xs font-medium', getApplicantStatusClasses(applicantStatus))}>
+                      {getApplicantStatusLabel(applicantStatus)}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* Info Kasus */}
+          {selectedApplicant && recoveryCase && (
+            <Card variant="elevated" padding="lg">
+              <div className="flex flex-wrap gap-4 items-start">
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Case Ref</span>
+                  <span className="font-mono font-medium text-brand-700">{recoveryCase.case_ref}</span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Status Pendaftar</span>
+                  <span className={cn('px-2 py-0.5 rounded text-xs font-medium', getApplicantStatusClasses(applicantStatus))}>
+                    {getApplicantStatusLabel(applicantStatus)}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Recovery State</span>
+                  <RecoveryStatusBadge state={recoveryState} size="sm" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">Alasan</span>
+                  {recoveryCase.reason_code ? (
+                    <ReasonTag reasonCode={recoveryCase.reason_code} size="sm" />
+                  ) : (
+                    <span className="text-slate-400 text-xs">-</span>
+                  )}
+                </div>
+              </div>
+            </Card>
+          )}
+
+          {/* Chat WhatsApp */}
+          {selectedApplicant && recoveryCase && (
+            <Card variant="elevated" className="h-[600px] flex flex-col">
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="flex items-center gap-2">
+                  <MessageSquare className="h-5 w-5" />
+                  Chat WhatsApp
+                </CardTitle>
+                <span className="text-xs text-slate-500">Data simulasi</span>
+              </CardHeader>
+              <CardContent className="flex-1 overflow-y-auto space-y-3 p-4">
+                {messages.length > 0 ? (
+                  messages.map((msg) => (
+                    <ChatBubble
+                      key={msg.id}
+                      direction={msg.direction}
+                      senderType={msg.sender_type}
+                      content={msg.content}
+                      sentAt={msg.sent_at}
+                      deliveryStatus={msg.delivery_status}
+                      isInternal={msg.is_internal}
+                      templateKey={msg.template_key}
+                    />
+                  ))
+                ) : (
+                  <div className="text-center py-8 text-slate-500">
+                    <p>Belum ada percakapan</p>
+                  </div>
+                )}
+              </CardContent>
+              <CardFooter className="border-t p-4">
+                <div className="space-y-3">
+                  <div className="flex gap-2">
+                    <Input
+                      value={messageText}
+                      onChange={(e) => setMessageText(e.target.value)}
+                      placeholder="Ketik pesan simulasi..."
+                      disabled={sendingMessage || !caseId}
+                    />
+                    <Button
+                      variant="primary"
+                      onClick={handleSendMessage}
+                      disabled={sendingMessage || !caseId || !messageText.trim()}
+                      leftIcon={<Send className="h-4 w-4" />}
+                    >
+                      Kirim
+                    </Button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleUploadKTP}
+                      disabled={resubmitting || !selectedApplicant}
+                      leftIcon={<FileText className="h-4 w-4" />}
+                    >
+                      {resubmitting ? 'Mengirim...' : 'Unggah KTP Dummy'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleEscalate}
+                      disabled={escalating || !caseId}
+                      leftIcon={<HelpCircle className="h-4 w-4" />}
+                    >
+                      {escalating ? 'Mengirim...' : 'Bantuan Staf'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleOptOut}
+                      disabled={sendingWebhook || !caseId}
+                      leftIcon={<XCircle className="h-4 w-4" />}
+                    >
+                      Berhenti Pesan
+                    </Button>
+                  </div>
+
+                  <ChatActionButtons
+                    actions={getAvailableActions(recoveryState, recoveryCase?.fraud_risk ?? null)}
+                    disabled={sendingWebhook || !caseId}
+                    onAction={handleChatAction}
+                  />
+
+                  <p className="text-xs text-slate-500">
+                    Catatan: jangan kirim OTP, PIN, atau password melalui chat. Semua ini simulasi.
+                  </p>
+                </div>
+              </CardFooter>
+            </Card>
+          )}
+
+          {/* Webhook Payload */}
+          {webhookPayload && (
+            <Card variant="elevated">
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle>Payload Webhook Terakhir</CardTitle>
+                <Button variant="ghost" size="sm" onClick={() => setShowPayload(!showPayload)}>
+                  {showPayload ? <XCircle className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+                </Button>
+              </CardHeader>
+              {showPayload && (
+                <CardContent>
+                  <pre className="bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto text-sm max-h-96">
+                    {webhookPayload}
+                  </pre>
+                </CardContent>
+              )}
+            </Card>
+          )}
+        </>
       )}
     </div>
   );
 }
 
-function getAvailableActions(state: RecoveryState, fraudRisk: FraudRisk | null): ('resubmit_document' | 'funding_guidance' | 'first_transaction_guidance' | 'request_human' | 'opt_out')[] {
+function getAvailableActions(state: RecoveryState | null | undefined, fraudRisk: string | null | undefined): ('resubmit_document' | 'funding_guidance' | 'first_transaction_guidance' | 'request_human' | 'opt_out')[] {
   const actions: ('resubmit_document' | 'funding_guidance' | 'first_transaction_guidance' | 'request_human' | 'opt_out')[] = ['opt_out'];
 
   if (state === 'detected' || state === 'agent_contacted' || state === 'guided_resubmission' || state === 'awaiting_resubmission') {
@@ -411,9 +383,4 @@ function getAvailableActions(state: RecoveryState, fraudRisk: FraudRisk | null):
   }
 
   return actions;
-}
-
-function handleChatAction(action: string) {
-  console.log('Chat action:', action);
-  // Implementation would send webhook based on action
 }
