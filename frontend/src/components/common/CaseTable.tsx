@@ -1,10 +1,11 @@
 /** Case Table component */
 
-import { cn, getRecoveryStateClasses, getRecoveryStateLabel, getFraudRiskClasses, getPriorityClasses, getReasonCodeLabel, getFraudRiskLabel, getApplicantStatusLabel } from '@/utils/helpers';
+import { cn, getApplicantStatusClasses, getApplicantStatusLabel } from '@/utils/helpers';
 import type { ApplicantListItem, UserRole } from '@/types/api';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Eye } from 'lucide-react';
+import { RecoveryStatusBadge, ReasonTag, PriorityBadge, RiskBadge } from '@/components/common';
 
 export interface CaseTableProps {
   rows: ApplicantListItem[];
@@ -57,10 +58,11 @@ export function CaseTable({
             <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">External Ref</th>
             <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Pendaftar</th>
             <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Status</th>
+            <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Recovery State</th>
             <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Alasan</th>
             <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Score</th>
             {showFraudRisk && (
-              <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Risk</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Risk (internal)</th>
             )}
             <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Priority</th>
             <th className="px-4 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">Aksi</th>
@@ -70,10 +72,7 @@ export function CaseTable({
           {rows.map((row) => (
             <tr
               key={row.id}
-              className={cn(
-                'hover:bg-slate-50 transition-colors',
-                onRowClick && 'cursor-pointer'
-              )}
+              className={cn('hover:bg-slate-50 transition-colors', onRowClick && 'cursor-pointer')}
               onClick={() => onRowClick?.(row)}
             >
               <td className="px-4 py-3">
@@ -91,13 +90,16 @@ export function CaseTable({
                 </div>
               </td>
               <td className="px-4 py-3">
-                <Badge variant="neutral" className={getRecoveryStateClasses(row.recovery_state)}>
-                  {row.recovery_state ? getRecoveryStateLabel(row.recovery_state) : getApplicantStatusLabel(row.status)}
+                <Badge variant="neutral" className={getApplicantStatusClasses(row.status)}>
+                  {getApplicantStatusLabel(row.status)}
                 </Badge>
               </td>
               <td className="px-4 py-3">
+                <RecoveryStatusBadge state={row.recovery_state} size="sm" showLabel />
+              </td>
+              <td className="px-4 py-3">
                 {row.reason_code ? (
-                  <Badge variant="info">{getReasonCodeLabel(row.reason_code)}</Badge>
+                  <ReasonTag reasonCode={row.reason_code} size="sm" />
                 ) : (
                   <span className="text-slate-400">-</span>
                 )}
@@ -107,15 +109,11 @@ export function CaseTable({
               </td>
               {showFraudRisk && (
                 <td className="px-4 py-3">
-                  <Badge variant="neutral" className={getFraudRiskClasses(row.fraud_risk)}>
-                    {row.fraud_risk ? getFraudRiskLabel(row.fraud_risk) : '-'}
-                  </Badge>
+                  <RiskBadge level={row.fraud_risk} internal size="sm" showLabel />
                 </td>
               )}
               <td className="px-4 py-3">
-                <Badge variant="neutral" className={getPriorityClasses(row.priority)}>
-                  {row.priority || '-'}
-                </Badge>
+                <PriorityBadge priority={row.priority} size="sm" />
               </td>
               <td className="px-4 py-3 text-right">
                 {onRowClick && (

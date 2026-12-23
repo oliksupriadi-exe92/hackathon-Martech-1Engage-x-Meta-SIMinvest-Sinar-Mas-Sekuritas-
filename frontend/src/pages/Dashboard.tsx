@@ -1,7 +1,8 @@
 /** Dashboard Funnel Page */
 
 import { useState } from 'react';
-import { FunnelChart, SimulationBanner } from '@/components/common';
+import { useNavigate } from 'react-router-dom';
+import { FunnelStageCard, SimulationBanner } from '@/components/common';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
@@ -11,6 +12,7 @@ import type { FunnelStage } from '@/types/api';
 import { ArrowRight, AlertCircle, CheckCircle, DollarSign, TrendingUp } from 'lucide-react';
 
 export function Dashboard() {
+  const navigate = useNavigate();
   const { data: funnelData, loading: funnelLoading, error: funnelError, refetch: refetchFunnel } = useFunnelMetrics();
   const { data: queueData } = useRecoveryQueueSummary();
   const { data: statusData } = useRecoveryStatusSummary();
@@ -77,11 +79,20 @@ export function Dashboard() {
           <CardTitle>Funnel Overview</CardTitle>
         </CardHeader>
         <CardContent>
-          <FunnelChart
-            stages={funnelStages}
-            showRates={true}
-            onStageClick={(stage) => console.log('Stage clicked:', stage)}
-          />
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+            {funnelStages.map((stage) => (
+              <FunnelStageCard
+                key={stage.name}
+                name={stage.name}
+                count={stage.count ?? 0}
+                valueState={stage.value_state}
+                denominator={stage.denominator ?? null}
+                rate={stage.rate ?? null}
+                isSimulation={funnelData?.is_simulation ?? true}
+                onClick={() => navigate('/cases')}
+              />
+            ))}
+          </div>
         </CardContent>
       </Card>
 

@@ -306,3 +306,63 @@ feat(phase4): implement AI Agent & WhatsApp Simulator backend
 - 3 skenario DETECTION.md 7.1-7.3 terverifikasi end-to-end
 - All guardrails tested: opt-out blocks, frequency limits, idempotency
 ```
+
+---
+
+## Tahap 5 — Frontend React + Tailwind per UI_DEMO.md 🔄 BERLANJUT
+
+**Tanggal:** 2026-12-23
+
+### Urutan Halaman (per UI_DEMO.md)
+1. Dashboard Funnel ✅ SELESAI
+2. Daftar Kasus Recovery dengan filter ✅ SELESAI
+3. Detail Kasus (alasan, Recovery Score, Fraud Risk, timeline pesan) — TODO
+4. WhatsApp Simulator — TODO
+5. Recovery Queue untuk staf — TODO
+6. Laporan Dampak — TODO
+
+### Halaman 1 — Dashboard Funnel ✅ SELESAI
+**Tanggal:** 2026-12-23
+
+Yang Telah Diselesaikan:
+- [x] `tsconfig.json` diperbaiki: tambah `"baseUrl": "."` agar path mapping `@/*` valid (mengatasi TS5090 pra-existing yang blokir `npm run build`)
+- [x] `Dashboard.tsx`: ganti `FunnelChart` dengan `FunnelStageCard` per tiap stage (count, denominator, rate, label simulasi) sesuai UI_DEMO.md 1.3
+- [x] `FunnelStageCard` onClick navigasi ke `/cases` (Daftar Kasus Recovery)
+- [x] Masih memanggil endpoint yang ada: `GET /dashboard/funnel`, `/dashboard/recovery-queue`, `/dashboard/recovery-status`
+- [x] `npm run build` ✅ lolos (tsc + vite)
+
+### Halaman 2 — Daftar Kasus Recovery dengan Filter ✅ SELESAI
+**Tanggal:** 2026-12-23
+
+Yang Telah Diselesaikan:
+- [x] `Cases.tsx`: filter bar lengkap sesuai kontrak `GET /api/v1/applicants` — search, Status (applicant), Alasan (reason_code), Recovery State, Risk (fraud_risk), Priority; tombol Reset; chip filter aktif yang dapat dihapus satu per satu
+- [x] `Cases.tsx`: filter dikirim sebagai query params (`status`, `reason_code`, `recovery_state`, `fraud_risk`, `priority`, `search`, `limit`, `offset`) ke `useApplicants`
+- [x] `Cases.tsx`: pagination sederhana (Sebelumnya/Selanjutnya, limit 10, hitung total dari response `total`)
+- [x] `Cases.tsx`: navigasi baris pakai `useNavigate` ke `/cases/${applicant.id}` (ganti `window.location.href`)
+- [x] `CaseTable.tsx`: kolom Status = applicant `status` (via `getApplicantStatusClasses`/`getApplicantStatusLabel`); kolom Recovery State via `RecoveryStatusBadge`; Alasan via `ReasonTag`; Priority via `PriorityBadge`; Risk (internal) via `RiskBadge internal={true}` hanya untuk role `cs_kyc_staff`
+- [x] `npm run build` ✅ lolos (tsc + vite)
+
+### Cara Menjalankan & Test
+```powershell
+# Backend (terminal 1)
+cd backend
+.\.venv\Scripts\Activate.ps1
+python -m app.db.migrate
+python -m app.seed.seed_data
+uvicorn app.main:app --reload --port 8000
+
+# Frontend (terminal 2)
+cd frontend
+npm install
+npm run dev
+# Buka http://localhost:5173 → Dashboard Funnel → klik kartu tahap atau sidebar "Kasus Recovery"
+
+# Verifikasi build
+cd frontend
+npm run build
+```
+
+### Masalah Terbuka / Next Steps
+- [ ] Halaman 3: Detail Kasus — tampilkan `case_ref` (bukan UUID), applicant `status` (first_transaction_pending), recovery state, alasan, Recovery Score, Fraud Risk, timeline pesan
+- [ ] Halaman 4-6: WhatsApp Simulator, Recovery Queue, Laporan Dampak
+- [ ] Non-existent endpoint yang dipanggil frontend (GET /recovery-cases, POST /simulator/classify|fraud|orchestrate, GET /dashboard/funnel-comparison, POST /simulator/kyc-rejected) perlu disesuaikan sebelum halaman terkait digunakan
