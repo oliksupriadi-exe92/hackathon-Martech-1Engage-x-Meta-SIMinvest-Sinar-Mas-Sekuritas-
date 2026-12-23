@@ -44,6 +44,8 @@ class ApplicantCreate(ApplicantBase):
 
 class ApplicantResponse(ApplicantBase):
     """Response applicant detail."""
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
     id: UUID
     user_id: UUID | None = None
     created_at: datetime

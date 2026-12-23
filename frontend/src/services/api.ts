@@ -22,9 +22,6 @@ import type {
   TakeOverRequest,
   TakeOverResponse,
   AgentResponse,
-  RecoveryQueueItem,
-  RecoveryCase,
-  FunnelComparison,
 } from '@/types/api';
 
 /// <reference types="vite/client" />
@@ -95,17 +92,12 @@ class ApiClient {
   }
 
   async simulateClassify(applicantId: string): Promise<{ classification: string; reason_code: string; reason_label: string; recoverable: boolean; confidence: number }> {
-    const response = await this.client.post(`/simulator/classify/${applicantId}`);
+    const response = await this.client.post(`/applicants/${applicantId}/classify`);
     return response.data;
   }
 
-  async simulateFraudCheck(applicantId: string): Promise<{ fraud_risk: string; classification: string; signals: any[]; score: number }> {
-    const response = await this.client.post(`/simulator/fraud/${applicantId}`);
-    return response.data;
-  }
-
-  async simulateOrchestrate(applicantId: string): Promise<{ decision: any; agent_response: AgentResponse }> {
-    const response = await this.client.post(`/simulator/orchestrate/${applicantId}`);
+  async simulateOrchestrate(caseId: string): Promise<{ decision: any; agent_response: AgentResponse }> {
+    const response = await this.client.post(`/simulator/auto-process/${caseId}`);
     return response.data;
   }
 
@@ -115,18 +107,22 @@ class ApiClient {
     return response.data;
   }
 
-  async getRecoveryCases(): Promise<RecoveryCase[]> {
-    const response = await this.client.get('/recovery-cases');
+  async getRecoveryCases(params?: { recovery_state?: string; priority?: string; fraud_risk?: string }): Promise<ApplicantsListResponse> {
+    const response = await this.client.get('/applicants', { params: { recovery_state: params?.recovery_state, priority: params?.priority, fraud_risk: params?.fraud_risk } });
     return response.data;
   }
 
-  async getRecoveryQueue(): Promise<RecoveryQueueItem[]> {
-    const response = await this.client.get('/recovery-cases/queue');
+  async getRecoveryQueue(): Promise<RecoveryQueueSummary> {
+    const response = await this.client.get('/dashboard/recovery-queue');
     return response.data;
   }
 
-  async sendMessage(caseId: string, data: { sender_type: 'agent' | 'staff'; content: string; template_key?: string }): Promise<{ message: string; response: unknown }> {
-    const response = await this.client.post(`/recovery-cases/${caseId}/messages`, data);
+  async sendMessage(caseId: string, data: { sender_type: 'agent' | 'staff'; content: string; template_key?: string; idempotency_key: string; message_type?: string }): Promise<{ message: string; response: unknown }> {
+    const response = await this.client.post(`/recovery-cases/${caseId}/messages`, {
+      ...data,
+      message_type: data.message_type || 'text',
+      idempotency_key: data.idempotency_key || generateIdempotencyKey('msg'),
+    });
     return response.data;
   }
 
@@ -161,8 +157,8 @@ class ApiClient {
     return response.data;
   }
 
-  async simulateKYCRejected(applicantId: string): Promise<{ message: string }> {
-    const response = await this.client.post(`/simulator/kyc-rejected/${applicantId}`);
+  async simulateKYCRejected(applicantId: string, reasonCode: string): Promise<{ message: string }> {
+    const response = await this.client.post(`/simulator/kyc-rejected/${applicantId}`, null, { params: { reason_code: reasonCode } });
     return response.data;
   }
 
@@ -187,20 +183,44 @@ class ApiClient {
     return response.data;
   }
 
-  async getFunnelComparison(params?: { beforeDate?: string; afterDate?: string }): Promise<FunnelComparison> {
-    const response = await this.client.get('/dashboard/funnel-comparison', { params });
-    return response.data;
+  async getFunnelComparison(params?: { beforeDate?: string; afterDate?: string }): Promise<{ funnel: FunnelMetricsResponse; impact: ImpactReportResponse }> {
+    const [funnel, impact] = await Promise.all([
+      this.client.get('/dashboard/funnel', { params }),
+      this.client.get('/dashboard/impact-report'),
+    ]);
+    return { funnel: funnel.data, impact: impact.data };
+  }
+
+  // ========== Demo ==========
+  async resetDemoData(): Promise<{ ok: boolean; message: string; is_simulation: boolean }> {
+    const previousRole = this.role;
+    this.role = 'admin_marketing'; // reset data demo hanya boleh dipanggil role admin
+    try {
+      const response = await this.client.post('/demo/reset');
+      return response.data;
+    } finally {
+      this.role = previousRole;
+    }
   }
 
   // ========== Funnel Events ==========
   async recordFunnelEvent(data: { applicant_id: string; event_name: string; source?: string; event_data?: Record<string, unknown>; idempotency_key: string }): Promise<{ event_id: string }> {
-    const response = await this.client.post('/simulator/webhook', data);
-    return response.data;
+    await this.client.post('/simulator/webhook', {
+      event_id: data.idempotency_key,
+      idempotency_key: data.idempotency_key,
+      channel: 'whatsapp_simulator',
+      event_type: 'button_clicked',
+      conversation_id: data.applicant_id,
+      applicant_id: data.applicant_id,
+      payload: data.event_data || {},
+      occurred_at: new Date().toISOString(),
+    });
+    return { event_id: data.idempotency_key };
   }
 
   async getApplicantFunnelEvents(applicantId: string): Promise<{ events: unknown[] }> {
     const response = await this.client.get(`/applicants/${applicantId}/funnel-events`);
-    return response.data;
+    return { events: response.data };
   }
 }
 

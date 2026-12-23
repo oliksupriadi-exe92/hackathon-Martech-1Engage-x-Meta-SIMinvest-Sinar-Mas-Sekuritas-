@@ -1,55 +1,18 @@
 """API Routes untuk Funnel Events dan Metrics."""
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import UUID
-from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db_session, verify_applicant_ownership, get_role_context, RoleContext
-from app.db.models import FunnelEvent, Applicant, RecoveryCase
+from app.api.deps import get_db_session, verify_applicant_ownership
+from app.db.models import FunnelEvent, Applicant
 from app.schemas.funnel import (
     FunnelEventCreate, FunnelEventResponse, FunnelEventName
 )
-from app.schemas.dashboard import FunnelMetricsResponse, FunnelStage
 from app.services.funnel_event_service import FunnelEventService
-from app.services.dashboard_service import DashboardService
 
 router = APIRouter(prefix="/api/v1", tags=["Funnel"])
-
-
-@router.post("/simulator/webhook", response_model=FunnelEventResponse, status_code=status.HTTP_201_CREATED)
-def record_funnel_event(
-    event: FunnelEventCreate,
-    db: Session = Depends(get_db_session),
-):
-    """
-    Record funnel event dari simulator/webhook.
-    Idempotent berdasarkan idempotency_key.
-    """
-    service = FunnelEventService(db)
-    try:
-        funnel_event = service.record_event(event)
-        return FunnelEventResponse.model_validate(funnel_event)
-    except ValueError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-
-
-@router.get("/dashboard/funnel", response_model=FunnelMetricsResponse)
-def get_funnel_metrics(
-    db: Session = Depends(get_db_session),
-    current_user: RoleContext = Depends(get_role_context),
-):
-    """
-    Get funnel metrics untuk dashboard (admin/marketing).
-    Requires admin_marketing role.
-    """
-    if current_user.role not in ("admin_marketing", "cs_kyc_staff"):
-        raise HTTPException(status_code=403, detail="Akses ditolak: butuh role admin_marketing atau cs_kyc_staff")
-
-    service = DashboardService(db)
-    metrics = service.get_funnel_metrics()
-    return metrics
 
 
 @router.get("/applicants/{applicant_id}/funnel-events", response_model=list[FunnelEventResponse])

@@ -74,7 +74,7 @@ export function Simulator() {
   const handleSendMessage = async () => {
     if (!caseId || !messageText.trim()) return;
     try {
-      await sendMessage(caseId, { sender_type: 'agent', content: messageText });
+      await sendMessage(caseId, { sender_type: 'agent', content: messageText, idempotency_key: `msg_${Date.now()}` });
       setMessageText('');
       await refetchCase();
     } catch {

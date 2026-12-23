@@ -6,17 +6,30 @@ import { FunnelStageCard, SimulationBanner } from '@/components/common';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Select } from '@/components/ui/Select';
-import { useFunnelMetrics, useRecoveryQueueSummary, useRecoveryStatusSummary } from '@/hooks/useApi';
+import { useFunnelMetrics, useRecoveryQueueSummary, useRecoveryStatusSummary, useDemoReset } from '@/hooks/useApi';
 import { formatNumber, formatPercentage, cn } from '@/utils/helpers';
 import type { FunnelStage } from '@/types/api';
-import { ArrowRight, AlertCircle, CheckCircle, DollarSign, TrendingUp } from 'lucide-react';
+import { ArrowRight, AlertCircle, CheckCircle, DollarSign, TrendingUp, RefreshCw } from 'lucide-react';
 
 export function Dashboard() {
   const navigate = useNavigate();
   const { data: funnelData, loading: funnelLoading, error: funnelError, refetch: refetchFunnel } = useFunnelMetrics();
   const { data: queueData } = useRecoveryQueueSummary();
   const { data: statusData } = useRecoveryStatusSummary();
+  const { execute: resetDemo, loading: resettingDemo } = useDemoReset();
   const [dateRange, setDateRange] = useState('01 Jan—31 Jan');
+
+  const handleResetDemo = async () => {
+    if (!window.confirm('Yakin ingin mengembalikan semua data demo ke kondisi seed awal? Data yang telah diubah selama demo akan hilang.')) {
+      return;
+    }
+    try {
+      await resetDemo();
+      window.location.reload();
+    } catch {
+      // Error sudah ditangani oleh hook (disimpan ke state resetError)
+    }
+  };
 
   const dateRangeOptions = [
     { value: '01 Jan—31 Jan', label: '01 Jan — 31 Jan' },
@@ -67,6 +80,14 @@ export function Dashboard() {
           />
           <Button variant="secondary" onClick={refetchFunnel} disabled={funnelLoading} leftIcon={<TrendingUp className="h-4 w-4" />}>
             Refresh
+          </Button>
+          <Button
+            variant="outline"
+            onClick={handleResetDemo}
+            disabled={resettingDemo}
+            leftIcon={<RefreshCw className="h-4 w-4" />}
+          >
+            {resettingDemo ? 'Mengreset…' : 'Reset Data Demo'}
           </Button>
         </div>
       </div>

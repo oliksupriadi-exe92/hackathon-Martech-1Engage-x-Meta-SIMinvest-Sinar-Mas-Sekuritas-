@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.db.session import check_db_connection
-from app.api import routes_applicants, routes_recovery_cases, routes_simulator, routes_funnel, routes_dashboard, routes_stream
+from app.api import routes_applicants, routes_recovery_cases, routes_simulator, routes_funnel, routes_dashboard, routes_stream, routes_demo
 
 settings = get_settings()
 
@@ -43,3 +43,4 @@ app.include_router(routes_simulator.router)
 app.include_router(routes_funnel.router)
 app.include_router(routes_dashboard.router)
 app.include_router(routes_stream.router)
+app.include_router(routes_demo.router)

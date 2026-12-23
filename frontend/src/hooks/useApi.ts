@@ -275,6 +275,29 @@ export function useFunnelComparison(params?: { beforeDate?: string; afterDate?: 
   return useAsync(() => api.getFunnelComparison(params), [params?.beforeDate, params?.afterDate]);
 }
 
+/** Hook for reset data demo (mengembalikan seed ke kondisi awal) */
+export function useDemoReset() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+
+  const execute = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await api.resetDemoData();
+      return result;
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error('Unknown error');
+      setError(error);
+      throw error;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { execute, loading, error };
+}
+
 /** Hook for simulator classify */
 export function useSimulatorClassify() {
   const [loading, setLoading] = useState(false);
@@ -298,16 +321,16 @@ export function useSimulatorClassify() {
   return { execute, loading, error };
 }
 
-/** Hook for simulator fraud check */
+/** Hook for simulator fraud check — aliased to auto-process (no standalone fraud endpoint). */
 export function useSimulatorFraud() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
-  const execute = useCallback(async (data: { applicant_id: string }) => {
+  const execute = useCallback(async (data: { caseId: string }) => {
     setLoading(true);
     setError(null);
     try {
-      const result = await api.simulateFraudCheck(data.applicant_id);
+      const result = await api.autoProcessCase(data.caseId);
       return result;
     } catch (err) {
       const error = err instanceof Error ? err : new Error('Unknown error');
@@ -321,16 +344,16 @@ export function useSimulatorFraud() {
   return { execute, loading, error };
 }
 
-/** Hook for simulator orchestrate */
+/** Hook for simulator orchestrate — aliased to auto-process case. */
 export function useSimulatorOrchestrate() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
-  const execute = useCallback(async (data: { applicant_id: string }) => {
+  const execute = useCallback(async (data: { caseId: string }) => {
     setLoading(true);
     setError(null);
     try {
-      const result = await api.simulateOrchestrate(data.applicant_id);
+      const result = await api.autoProcessCase(data.caseId);
       return result;
     } catch (err) {
       const error = err instanceof Error ? err : new Error('Unknown error');
