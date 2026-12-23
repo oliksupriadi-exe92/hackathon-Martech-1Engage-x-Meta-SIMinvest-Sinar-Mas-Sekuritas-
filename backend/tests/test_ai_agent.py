@@ -1,188 +1,89 @@
-"""Test untuk AI Agent."""
+"""Test untuk AI Agent (single file implementation)."""
 
 import pytest
 from uuid import uuid4
 
 from app.ai_agent import (
-    build_agent_context,
     generate_recovery_message,
-    build_fallback_response,
-    get_fallback_message,
-    get_fallback_action,
-    SYSTEM_PROMPT,
+    create_initial_agent_message,
     FALLBACK_TEMPLATES,
     AgentResponse,
+    _get_allowed_actions,
+    _get_reason_label,
 )
-from app.ai_agent.context import AgentContext, get_reason_label, get_recommended_action
-from app.schemas.kyc import ReasonCode, NextAction
+from app.schemas.kyc import ReasonCode
 from app.schemas.recovery import RecoveryState
 from app.schemas.fraudshield import FraudRisk
-
-
-class TestContextBuilder:
-    """Test context builder."""
-
-    def test_build_agent_context_ktp_blurry(self):
-        """Test context untuk KTP_BLURRY."""
-        ctx = build_agent_context(
-            applicant_first_name="Bima",
-            reason_code=ReasonCode.KTP_BLURRY,
-            recovery_state=RecoveryState.GUIDED_RESUBMISSION,
-            fraud_risk=FraudRisk.LOW,
-            case_id=uuid4(),
-            last_known_step="document_upload",
-        )
-
-        assert isinstance(ctx, AgentContext)
-        assert ctx.applicant_first_name == "Bima"
-        assert ctx.reason_code == ReasonCode.KTP_BLURRY
-        assert ctx.recovery_state == RecoveryState.GUIDED_RESUBMISSION
-        assert ctx.fraud_risk_for_routing_only == FraudRisk.LOW
-        assert "resubmit_document" in ctx.allowed_actions
-        assert "request_human" in ctx.allowed_actions
-        assert "opt_out" in ctx.allowed_actions
-        assert ctx.is_simulation is True
-
-    def test_build_agent_context_approved_no_funding(self):
-        """Test context untuk APPROVED_NO_FUNDING."""
-        ctx = build_agent_context(
-            applicant_first_name="Sari",
-            reason_code=ReasonCode.APPROVED_NO_FUNDING,
-            recovery_state=RecoveryState.FUNDING_GUIDANCE,
-            fraud_risk=FraudRisk.LOW,
-        )
-
-        assert ctx.reason_code == ReasonCode.APPROVED_NO_FUNDING
-        assert ctx.recovery_state == RecoveryState.FUNDING_GUIDANCE
-        assert "funding_guidance" in ctx.allowed_actions
-        assert "request_human" in ctx.allowed_actions
-
-    def test_build_agent_context_funded_no_first_tx(self):
-        """Test context untuk FUNDED_NO_FIRST_TRANSACTION."""
-        ctx = build_agent_context(
-            applicant_first_name="Raka",
-            reason_code=ReasonCode.FUNDED_NO_FIRST_TRANSACTION,
-            recovery_state=RecoveryState.FIRST_TRANSACTION_PENDING,
-            fraud_risk=FraudRisk.LOW,
-        )
-
-        assert "first_transaction_guidance" in ctx.allowed_actions
-
-    def test_build_agent_context_human_review(self):
-        """Test context untuk HUMAN_REVIEW state."""
-        ctx = build_agent_context(
-            applicant_first_name="Dito",
-            reason_code=ReasonCode.NPWP_MISMATCH,
-            recovery_state=RecoveryState.HUMAN_REVIEW,
-            fraud_risk=FraudRisk.HIGH,
-        )
-
-        # Di human_review, action utamanya request_human
-        assert "request_human" in ctx.allowed_actions
-        assert "opt_out" in ctx.allowed_actions
-        # resubmit_document tidak boleh ada di human_review
-        assert "resubmit_document" not in ctx.allowed_actions
-
-    def test_build_agent_context_resolved(self):
-        """Test context untuk RESOLVED state."""
-        ctx = build_agent_context(
-            applicant_first_name="Maya",
-            reason_code=ReasonCode.KTP_BLURRY,
-            recovery_state=RecoveryState.RESOLVED,
-            fraud_risk=FraudRisk.LOW,
-        )
-
-        assert ctx.allowed_actions == ["none"]
-
-    def test_build_agent_context_opted_out(self):
-        """Test context untuk OPTED_OUT state."""
-        ctx = build_agent_context(
-            applicant_first_name="Bima",
-            reason_code=ReasonCode.KTP_BLURRY,
-            recovery_state=RecoveryState.OPTED_OUT,
-            fraud_risk=FraudRisk.LOW,
-        )
-
-        assert ctx.allowed_actions == ["none"]
 
 
 class TestHelperFunctions:
     """Test helper functions."""
 
     def test_get_reason_label(self):
-        """Test get_reason_label untuk semua reason_code."""
-        assert get_reason_label(ReasonCode.KTP_BLURRY) == "Foto KTP kurang jelas"
-        assert get_reason_label(ReasonCode.SELFIE_BLURRY) == "Foto selfie kurang jelas"
-        assert get_reason_label(ReasonCode.NPWP_MISMATCH) == "Data NPWP tidak cocok"
-        assert get_reason_label(ReasonCode.BANK_INFO_MISMATCH) == "Informasi bank tidak cocok"
-        assert get_reason_label(ReasonCode.KYC_STUCK) == "Proses KYC macet"
-        assert get_reason_label(ReasonCode.APPROVED_NO_FUNDING) == "Disetujui belum mendanai"
-        assert get_reason_label(ReasonCode.FUNDED_NO_FIRST_TRANSACTION) == "Sudah mendanai belum transaksi"
+        """Test _get_reason_label untuk semua reason_code."""
+        assert _get_reason_label(ReasonCode.KTP_BLURRY) == "Foto KTP kurang jelas"
+        assert _get_reason_label(ReasonCode.SELFIE_BLURRY) == "Foto selfie kurang jelas"
+        assert _get_reason_label(ReasonCode.NPWP_MISMATCH) == "Data NPWP tidak cocok"
+        assert _get_reason_label(ReasonCode.BANK_INFO_MISMATCH) == "Informasi bank tidak cocok"
+        assert _get_reason_label(ReasonCode.KYC_STUCK) == "Proses KYC macet"
+        assert _get_reason_label(ReasonCode.APPROVED_NO_FUNDING) == "KYC disetujui, belum pendanaan"
+        assert _get_reason_label(ReasonCode.FUNDED_NO_FIRST_TRANSACTION) == "Sudah pendanaan, belum transaksi pertama"
 
-    def test_get_recommended_action(self):
-        """Test get_recommended_action mapping."""
-        assert get_recommended_action(ReasonCode.KTP_BLURRY) == "guided_resubmission"
-        assert get_recommended_action(ReasonCode.SELFIE_BLURRY) == "guided_resubmission"
-        assert get_recommended_action(ReasonCode.NPWP_MISMATCH) == "needs_human_review"
-        assert get_recommended_action(ReasonCode.BANK_INFO_MISMATCH) == "needs_human_review"
-        assert get_recommended_action(ReasonCode.KYC_STUCK) == "guided_resubmission"
-        assert get_recommended_action(ReasonCode.APPROVED_NO_FUNDING) == "funding_guidance"
-        assert get_recommended_action(ReasonCode.FUNDED_NO_FIRST_TRANSACTION) == "first_transaction_guidance"
+    def test_get_allowed_actions(self):
+        """Test _get_allowed_actions mapping per state."""
+        # GUIDED_RESUBMISSION
+        actions = _get_allowed_actions(RecoveryState.GUIDED_RESUBMISSION, ReasonCode.KTP_BLURRY)
+        assert "resubmit_document" in actions
+        assert "request_human" in actions
+        assert "opt_out" in actions
+
+        # FUNDING_GUIDANCE
+        actions = _get_allowed_actions(RecoveryState.FUNDING_GUIDANCE, ReasonCode.APPROVED_NO_FUNDING)
+        assert "funding_guidance" in actions
+        assert "request_human" in actions
+        assert "opt_out" in actions
+
+        # FIRST_TRANSACTION_PENDING
+        actions = _get_allowed_actions(RecoveryState.FIRST_TRANSACTION_PENDING, ReasonCode.FUNDED_NO_FIRST_TRANSACTION)
+        assert "first_transaction_guidance" in actions
+        assert "request_human" in actions
+        assert "opt_out" in actions
+
+        # HUMAN_REVIEW - only request_human and opt_out
+        actions = _get_allowed_actions(RecoveryState.HUMAN_REVIEW, ReasonCode.NPWP_MISMATCH)
+        assert "request_human" in actions
+        assert "opt_out" in actions
+        assert "resubmit_document" not in actions
+
+        # RESOLVED - empty
+        actions = _get_allowed_actions(RecoveryState.RESOLVED, ReasonCode.KTP_BLURRY)
+        assert actions == []
+
+        # OPTED_OUT - empty
+        actions = _get_allowed_actions(RecoveryState.OPTED_OUT, ReasonCode.KTP_BLURRY)
+        assert actions == []
 
 
 class TestFallbackTemplates:
     """Test fallback templates."""
 
-    def test_get_fallback_message_all_reasons(self):
+    def test_fallback_templates_all_reasons(self):
         """Test semua reason_code punya template."""
         for reason in ReasonCode:
-            msg = get_fallback_message(reason.value)
+            msg = FALLBACK_TEMPLATES.get(reason)
+            assert msg is not None, f"Missing template for {reason}"
             assert isinstance(msg, str)
             assert len(msg) > 0
 
-    def test_get_fallback_message_unknown_reason(self):
-        """Test reason tidak dikenal pakai DEFAULT."""
-        msg = get_fallback_message("UNKNOWN_REASON")
-        assert msg == FALLBACK_TEMPLATES["DEFAULT"]
-
-    def test_get_fallback_action_all_reasons(self):
-        """Test semua reason_code punya default action."""
-        for reason in ReasonCode:
-            action = get_fallback_action(reason.value)
-            assert action in [
-                "resubmit_document",
-                "funding_guidance",
-                "first_transaction_guidance",
-                "request_human",
-            ]
-
-    def test_build_fallback_response_ktp_blurry(self):
-        """Test build_fallback_response untuk KTP_BLURRY."""
-        resp = build_fallback_response(
-            reason_code="KTP_BLURRY",
-            applicant_first_name="Bima",
-            needs_human=False,
-        )
-
-        assert isinstance(resp, AgentResponse)
-        assert "Bima" in resp.message
-        assert "KTP" in resp.message
-        assert resp.action == "resubmit_document"
-        assert resp.needs_human is False
-        assert resp.is_simulation is True
-
-    def test_build_fallback_response_human_review(self):
-        """Test build_fallback_response dengan needs_human=True."""
-        resp = build_fallback_response(
-            reason_code="NPWP_MISMATCH",
-            applicant_first_name="Maya",
-            needs_human=True,
-        )
-
-        assert resp.action == "request_human"
-        assert resp.needs_human is True
-        # Pesan harus pakai template HUMAN_REVIEW
-        assert "meninjau" in resp.message.lower() or "staf" in resp.message.lower()
+    def test_fallback_templates_content(self):
+        """Test isi template mengandung kata kunci yang benar."""
+        assert "KTP" in FALLBACK_TEMPLATES[ReasonCode.KTP_BLURRY]
+        assert "selfie" in FALLBACK_TEMPLATES[ReasonCode.SELFIE_BLURRY].lower()
+        assert "NPWP" in FALLBACK_TEMPLATES[ReasonCode.NPWP_MISMATCH]
+        assert "bank" in FALLBACK_TEMPLATES[ReasonCode.BANK_INFO_MISMATCH].lower()
+        assert "KYC" in FALLBACK_TEMPLATES[ReasonCode.KYC_STUCK]
+        assert "disetujui" in FALLBACK_TEMPLATES[ReasonCode.APPROVED_NO_FUNDING].lower()
+        assert "transaksi" in FALLBACK_TEMPLATES[ReasonCode.FUNDED_NO_FIRST_TRANSACTION].lower()
 
 
 class TestAgentResponse:
@@ -197,32 +98,21 @@ class TestAgentResponse:
             is_simulation=True,
         )
         assert resp.action == "resubmit_document"
+        assert resp.needs_human is False
+        assert resp.is_simulation is True
 
-    def test_agent_response_invalid_action(self):
-        """Test action tidak valid ditolak."""
-        with pytest.raises(Exception):
-            AgentResponse(
-                message="Test",
-                action="invalid_action",
-                needs_human=False,
-            )
-
-
-class TestSystemPrompt:
-    """Test system prompt."""
-
-    def test_system_prompt_exists(self):
-        """Test SYSTEM_PROMPT terdefinisi."""
-        assert isinstance(SYSTEM_PROMPT, str)
-        assert len(SYSTEM_PROMPT) > 100
-        assert "SIM Recovery Agent" in SYSTEM_PROMPT
-        assert "is_simulation" in SYSTEM_PROMPT
-        assert "resubmit_document" in SYSTEM_PROMPT
-        assert "funding_guidance" in SYSTEM_PROMPT
-        assert "first_transaction_guidance" in SYSTEM_PROMPT
-        assert "request_human" in SYSTEM_PROMPT
-        assert "opt_out" in SYSTEM_PROMPT
-        assert "JSON" in SYSTEM_PROMPT
+    def test_agent_response_with_optional_fields(self):
+        """Test AgentResponse dengan field opsional."""
+        resp = AgentResponse(
+            message="Test",
+            action="funding_guidance",
+            needs_human=True,
+            is_simulation=True,
+            template_key="TEST_TEMPLATE",
+            action_key="funding_guidance",
+        )
+        assert resp.template_key == "TEST_TEMPLATE"
+        assert resp.action_key == "funding_guidance"
 
 
 class TestGenerateRecoveryMessage:
@@ -241,9 +131,10 @@ class TestGenerateRecoveryMessage:
         assert resp.action == "resubmit_document"
         assert "Bima" in resp.message
         assert resp.is_simulation is True
+        assert "simulasi" in resp.message.lower()
 
-    def test_generate_high_fraud_risk_uses_fallback(self):
-        """Test fraud risk HIGH pakai fallback dengan needs_human=True."""
+    def test_generate_high_fraud_risk_uses_fallback_needs_human(self):
+        """Test fraud risk HIGH → fallback dengan needs_human=True."""
         resp = generate_recovery_message(
             applicant_first_name="Dito",
             reason_code=ReasonCode.KTP_BLURRY,
@@ -289,6 +180,119 @@ class TestGenerateRecoveryMessage:
 
         assert resp.action == "first_transaction_guidance"
         assert "transaksi" in resp.message.lower()
+
+    def test_generate_kyc_stuck(self):
+        """Test KYC_STUCK dengan last_known_step."""
+        resp = generate_recovery_message(
+            applicant_first_name="Bima",
+            reason_code=ReasonCode.KYC_STUCK,
+            recovery_state=RecoveryState.GUIDED_RESUBMISSION,
+            fraud_risk=FraudRisk.LOW,
+            last_known_step="document_upload",
+        )
+
+        assert resp.action == "resubmit_document"
+        assert "Bima" in resp.message
+
+    def test_generate_with_case_id_and_history(self):
+        """Test generate dengan case_id dan conversation_history."""
+        resp = generate_recovery_message(
+            applicant_first_name="Bima",
+            reason_code=ReasonCode.KTP_BLURRY,
+            recovery_state=RecoveryState.GUIDED_RESUBMISSION,
+            fraud_risk=FraudRisk.LOW,
+            case_id="test-case-123",
+            conversation_history=[{"direction": "outbound", "content": "Previous msg"}],
+        )
+
+        assert isinstance(resp, AgentResponse)
+        assert resp.action == "resubmit_document"
+
+
+class TestCreateInitialAgentMessage:
+    """Test create_initial_agent_message untuk WhatsAppMessageCreate."""
+
+    def test_create_initial_message_ktp_blurry(self):
+        """Test create_initial_agent_message untuk KTP_BLURRY."""
+        msg = create_initial_agent_message(
+            case_id="test-case-001",
+            applicant_id="test-app-001",
+            applicant_first_name="Bima",
+            reason_code=ReasonCode.KTP_BLURRY,
+            recovery_state=RecoveryState.GUIDED_RESUBMISSION,
+            fraud_risk=FraudRisk.LOW,
+            last_known_step="document_upload",
+        )
+
+        from app.schemas.whatsapp_message import WhatsAppMessageCreate
+        assert isinstance(msg, WhatsAppMessageCreate)
+        assert msg.sender_type == "agent"
+        assert msg.message_type == "text"
+        assert "Bima" in msg.content
+        assert msg.action_key == "resubmit_document"
+        assert msg.template_key == "KTP_BLURRY_INITIAL"
+        assert msg.idempotency_key == "initial-agent-test-case-001"
+
+    def test_create_initial_message_approved_no_funding(self):
+        """Test create_initial_agent_message untuk APPROVED_NO_FUNDING."""
+        msg = create_initial_agent_message(
+            case_id="test-case-002",
+            applicant_id="test-app-002",
+            applicant_first_name="Sari",
+            reason_code=ReasonCode.APPROVED_NO_FUNDING,
+            recovery_state=RecoveryState.FUNDING_GUIDANCE,
+            fraud_risk=FraudRisk.LOW,
+        )
+
+        assert msg.action_key == "funding_guidance"
+        assert msg.template_key == "APPROVED_NO_FUNDING_INITIAL"
+
+    def test_create_initial_message_funded_no_first_tx(self):
+        """Test create_initial_agent_message untuk FUNDED_NO_FIRST_TRANSACTION."""
+        msg = create_initial_agent_message(
+            case_id="test-case-003",
+            applicant_id="test-app-003",
+            applicant_first_name="Raka",
+            reason_code=ReasonCode.FUNDED_NO_FIRST_TRANSACTION,
+            recovery_state=RecoveryState.FIRST_TRANSACTION_PENDING,
+            fraud_risk=FraudRisk.LOW,
+        )
+
+        assert msg.action_key == "first_transaction_guidance"
+        assert msg.template_key == "FUNDED_NO_FIRST_TRANSACTION_INITIAL"
+
+
+class TestSanitizeMessage:
+    """Test message sanitization (guardrails)."""
+
+    def test_sanitize_removes_promise_approval(self):
+        """Test penghapusan promise approval."""
+        from app.ai_agent import _sanitize_message
+        msg = "Kamu akan disetujui dan pasti lulus"
+        sanitized = _sanitize_message(msg, ReasonCode.KTP_BLURRY)
+        assert "disetujui" not in sanitized.lower() or "[terhapus]" in sanitized
+
+    def test_sanitize_removes_fraud_risk_mention(self):
+        """Test penghapusan mention fraud risk."""
+        from app.ai_agent import _sanitize_message
+        msg = "Fraud risk kamu tinggi"
+        sanitized = _sanitize_message(msg, ReasonCode.KTP_BLURRY)
+        assert "fraud risk" not in sanitized.lower() or "[terhapus]" in sanitized
+
+    def test_sanitize_removes_otp_request(self):
+        """Test penghapusan request OTP/PIN."""
+        from app.ai_agent import _sanitize_message
+        msg = "Kirim OTP dan PIN kamu"
+        sanitized = _sanitize_message(msg, ReasonCode.KTP_BLURRY)
+        assert "otp" not in sanitized.lower() or "[terhapus]" in sanitized
+        assert "pin" not in sanitized.lower() or "[terhapus]" in sanitized
+
+    def test_sanitize_redirects_document_upload(self):
+        """Test redirect pengiriman dokumen ke halaman resmi."""
+        from app.ai_agent import _sanitize_message
+        msg = "Kirim KTP kamu di sini"
+        sanitized = _sanitize_message(msg, ReasonCode.KTP_BLURRY)
+        assert "halaman resmi" in sanitized.lower()
 
 
 if __name__ == "__main__":

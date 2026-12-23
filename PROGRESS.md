@@ -215,3 +215,94 @@ curl -X POST -H "X-Role: cs_kyc_staff" -H "Content-Type: application/json" -d '{
 - [ ] Minor: Simulator webhook response returns old case_state (captured before state change)
 - [ ] Optional: Add more unit tests for simulator webhook
 - [ ] Optional: E2E Playwright tests for frontend pages
+
+---
+
+## Tahap 4 — AI Agent & WhatsApp Simulator Backend ✅ SELESAI
+
+**Tanggal:** 2026-12-23
+
+### Yang Telah Diselesaikan
+- [x] **AI Agent Service** (`backend/app/ai_agent.py`):
+  - System prompt kanonik dari DETECTION.md 6.3 (13 aturan guardrails)
+  - Fallback templates per reason_code dari DETECTION.md 6.5 (7 templates)
+  - API key dari .env (OPENAI_API_KEY / AI_API_KEY, model configurable)
+  - Sanitasi pesan: blokir promise approval, expose fraud risk, request OTP/PIN, request full docs via chat
+  - Generate `AgentResponse` dengan message, action, needs_human, template_key, action_key
+- [x] **Message Guardrails** (`backend/app/scheduler/retry_guard.py`, DETECTION.md 6.4):
+  - Consent check sebelum kirim (opt_out = block)
+  - Case state check (blokir opted_out, resolved, human_review)
+  - Idempotency key check (duplikat = block)
+  - Frequency limits: max 1 initial, max 1 reminder, max 3 total auto messages sebelum staff review
+  - Integrated ke `send_message` endpoint → return 429 dengan reason jika diblokir
+- [x] **Auto-process Recovery + Initial AI Message** (`routes_simulator.py`):
+  - `POST /api/v1/simulator/auto-process/{case_id}` sekarang memanggil `orchestrate_with_message()`
+  - Otomatis kirim pesan awal AI agent setelah keputusan recovery (kecuali human_review/opted_out/resolved)
+  - Guardrails dicek sebelum kirim pesan awal
+- [x] **WhatsApp Simulator Webhook** (`routes_simulator.py`):
+  - Event: `button_clicked`, `document_uploaded`, `opt_out`, `message_received`
+  - Idempotent berdasarkan `idempotency_key`
+  - Update `recovery_cases.state` sesuai state machine
+  - Simpan ke `whatsapp_conversations` & `whatsapp_messages`
+  - Trigger validasi ulang saat `document_uploaded` → `validate_submission` → `kyc_approved`
+- [x] **Test 3 Skenario DETECTION.md 7.1-7.3**:
+  - **Skenario A (KTP_BLURRY)**: auto_process → guided_resubmission → button resubmit → document upload → validate passed → funding_guidance ✅
+  - **Skenario B (APPROVED_NO_FUNDING)**: auto_process → funding_guidance + pesan awal AI ✅
+  - **Skenario C (Fraud High Risk)**: auto_process → human_review, TIDAK kirim pesan otomatis ✅
+- [x] **Guardrails Verified**:
+  - Opt-out → consent=opt_out → pesan diblokir (429 consent:opted_out) ✅
+  - Frequency: 1 initial, 1 reminder, 3 total auto → 4th blocked ✅
+  - Idempotency: duplicate key diblokir (webhook & send_message) ✅
+  - Case state human_review/opted_out/resolved → pesan diblokir ✅
+
+### File Baru Tahap 4
+```
+backend/
+├── app/
+│   ├── ai_agent.py                    # AI Agent service: generate_recovery_message, create_initial_agent_message, FALLBACK_TEMPLATES
+│   ├── scheduler/
+│   │   ├── __init__.py                # Export MessageGuard, get_message_guard
+│   │   └── retry_guard.py             # MessageGuard: semua guardrails DETECTION.md 6.4
+│   ├── api/
+│   │   ├── routes_simulator.py        # Updated: auto_process_recovery kirim pesan awal AI
+│   │   └── routes_recovery_cases.py   # Updated: send_message dengan guardrails
+│   └── services/__init__.py           # Export ai_agent functions
+```
+
+### Cara Menjalankan & Test
+```powershell
+cd backend
+.\.venv\Scripts\Activate.ps1
+python -m app.db.migrate
+python -m app.seed.seed_data
+uvicorn app.main:app --reload --port 8000
+
+# Test skenario (via Python script atau API):
+# 1. KTP Blurry (CASE-006):
+#    POST /api/v1/simulator/auto-process/{case_id} → state=guided_resubmission, msg_sent=true
+#    POST /api/v1/simulator/webhook (button_clicked resubmit_document) → state=guided_resubmission
+#    POST /api/v1/simulator/webhook (document_uploaded) → state=awaiting_resubmission
+#    POST /api/v1/simulator/validate-submission/{submission_id} → kyc_approved, funding_guidance
+
+# 2. Approved No Funding (CASE-005):
+#    POST /api/v1/simulator/auto-process/{case_id} → state=funding_guidance, msg_sent=true
+
+# 3. Fraud Escalation (CASE-008):
+#    POST /api/v1/simulator/auto-process/{case_id} → state=human_review, msg_sent=false
+
+# Test guardrails:
+#    POST /api/v1/simulator/webhook (opt_out) → state=opted_out, consent=opt_out
+#    POST /api/v1/recovery-cases/{case_id}/messages (after opt_out) → 429 consent:opted_out
+```
+
+### Commit Message Suggestion
+```
+feat(phase4): implement AI Agent & WhatsApp Simulator backend
+
+- AI Agent service dengan system prompt DETECTION.md 6.3, fallback templates 6.5
+- Message guardrails (consent, case state, idempotency, frequency limits) di retry_guard.py
+- Auto-process recovery mengirim pesan awal AI agent otomatis
+- WhatsApp webhook: button_clicked, document_uploaded, opt_out, message_received
+- 3 skenario DETECTION.md 7.1-7.3 terverifikasi end-to-end
+- All guardrails tested: opt-out blocks, frequency limits, idempotency
+```

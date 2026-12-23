@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db_session, require_staff, verify_applicant_ownership
 from app.db.models import (
     RecoveryCase, KycSubmission, FraudCheck, WhatsAppConversation,
-    WhatsAppMessage, RecoveryAction, AuditLog, Applicant
+    WhatsAppMessage, RecoveryAction, AuditLog, Applicant, Consent
 )
 from app.schemas.recovery import RecoveryState
 from app.schemas.recovery_queue import (
@@ -22,6 +22,7 @@ from app.fraudshield.engine import assess_fraudshield_with_fallback
 from app.services.recovery_queue_service import RecoveryQueueService
 from app.services.audit_service import AuditService
 from app.services.funnel_event_service import FunnelEventService
+from app.scheduler.retry_guard import get_message_guard
 
 router = APIRouter(prefix="/api/v1/recovery-cases", tags=["Recovery Cases"])
 
@@ -132,7 +133,14 @@ def send_message(
     role_ctx=Depends(require_staff),
     db: Session = Depends(get_db_session),
 ):
-    """Kirim pesan agent/staff ke simulator."""
+    """Kirim pesan agent/staff ke simulator.
+
+    Guardrails (DETECTION.md 6.4):
+    - Cek consent sebelum kirim
+    - Cek case state (blokir jika opted_out, resolved, human_review)
+    - Cek idempotency key
+    - Cek batas frekuensi pesan (max 1 initial, max 1 reminder, max 3 total before staff)
+    """
     case = db.query(RecoveryCase).filter(RecoveryCase.id == case_id).first()
     if not case:
         raise HTTPException(status_code=404, detail="Case tidak ditemukan")
@@ -156,12 +164,24 @@ def send_message(
         db.add(conversation)
         db.flush()
 
-    # Check idempotency
-    existing = db.query(WhatsAppMessage).filter(
-        WhatsAppMessage.idempotency_key == request.idempotency_key
-    ).first()
-    if existing:
-        return WhatsAppMessageResponse.model_validate(existing)
+    # Message guardrails
+    guard = get_message_guard(db)
+    applicant_id_str = str(case.applicant_id)
+    is_reminder = request.template_key and "REMINDER" in request.template_key.upper()
+
+    allowed, reason = guard.check_all_guards(
+        case=case,
+        conversation_id=str(conversation.id),
+        applicant_id=applicant_id_str,
+        idempotency_key=request.idempotency_key,
+        is_reminder=is_reminder,
+    )
+
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Message blocked by guardrail: {reason}"
+        )
 
     # Create message
     message = WhatsAppMessage(

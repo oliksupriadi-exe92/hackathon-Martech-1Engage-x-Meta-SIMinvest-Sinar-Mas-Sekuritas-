@@ -22,6 +22,8 @@ from app.services.funnel_event_service import FunnelEventService
 from app.schemas.funnel import FunnelEventCreate, FunnelEventName, FunnelEventSource
 from app.schemas.kyc import KYCClassificationRequest
 from app.services.validation_service import ValidationService
+from app.ai_agent import create_initial_agent_message
+from app.scheduler.retry_guard import get_message_guard
 
 router = APIRouter(prefix="/api/v1/simulator", tags=["WhatsApp Simulator"])
 
@@ -246,6 +248,7 @@ def auto_process_recovery(
     """
     Auto-process recovery: classify KYC -> FraudShield -> Recovery Decision.
     Dipanggil saat case baru dibuat atau setelah event kyc_rejected.
+    Kirim pesan awal AI agent setelah keputusan recovery.
     """
     case = db.query(RecoveryCase).filter(RecoveryCase.id == case_id).first()
     if not case:
@@ -271,20 +274,33 @@ def auto_process_recovery(
     )
     fraud_result = assess_fraudshield_with_fallback(fraud_request)
 
-    # 3. Recovery Decision
-    recovery_decision = recovery_orchestrator.orchestrate(kyc_result, fraud_result)
+    # 3. Recovery Decision dengan AI Agent message
+    # Get applicant for first name
+    applicant = db.query(Applicant).filter(Applicant.id == case.applicant_id).first()
+    applicant_first_name = applicant.first_name if applicant else "Pengguna"
 
-    # Update case
-    case.recovery_score = recovery_decision.recovery_score
-    case.fraud_risk = recovery_decision.fraud_risk
-    case.next_action = recovery_decision.next_action
-    case.priority = _priority_from_decision(recovery_decision.decision, recovery_decision.fraud_risk)
+    # Get last_known_step from KYC classification
+    last_known_step = kyc_result.last_known_step
 
-    # Determine next state using orchestrator's mapping
+    # Use orchestrate_with_message to get decision + AI message
+    decision, agent_response = recovery_orchestrator.orchestrate_with_message(
+        kyc=kyc_result,
+        fraud=fraud_result,
+        applicant_first_name=applicant_first_name,
+        case_id=str(case_id),
+        conversation_history=None,
+    )
+
+    # Update case with decision
+    case.recovery_score = decision.recovery_score
+    case.fraud_risk = decision.fraud_risk
+    case.next_action = decision.next_action
+    case.priority = _priority_from_decision(decision.decision, decision.fraud_risk)
+
     from app.schemas.fraudshield import FraudRisk
-    fraud_risk = FraudRisk(recovery_decision.fraud_risk) if isinstance(recovery_decision.fraud_risk, str) else recovery_decision.fraud_risk
+    fraud_risk = FraudRisk(decision.fraud_risk) if isinstance(decision.fraud_risk, str) else decision.fraud_risk
     case.state = recovery_orchestrator._map_decision_to_recovery_state(
-        recovery_decision.decision, recovery_decision.next_action
+        decision.decision, decision.next_action
     ).value
 
     # Record funnel event
@@ -305,9 +321,9 @@ def auto_process_recovery(
         from_state=RecoveryState.DETECTED.value,
         to_state=case.state,
         metadata={
-            "recovery_score": recovery_decision.recovery_score,
-            "fraud_risk": recovery_decision.fraud_risk,
-            "decision": recovery_decision.decision.value,
+            "recovery_score": decision.recovery_score,
+            "fraud_risk": decision.fraud_risk,
+            "decision": decision.decision.value,
         },
     )
     db.add(action)
@@ -320,12 +336,96 @@ def auto_process_recovery(
         from_state=RecoveryState.DETECTED.value,
         to_state=case.state,
         metadata={
-            "recovery_score": recovery_decision.recovery_score,
-            "fraud_risk": recovery_decision.fraud_risk,
-            "decision": recovery_decision.decision.value,
+            "recovery_score": decision.recovery_score,
+            "fraud_risk": decision.fraud_risk,
+            "decision": decision.decision.value,
         },
     )
     db.add(audit)
+
+    db.flush()
+
+    # Send initial AI agent message if case allows it (not opted_out, human_review, resolved)
+    message_sent = False
+    message_response = None
+    if case.state not in [RecoveryState.OPTED_OUT.value, RecoveryState.HUMAN_REVIEW.value, RecoveryState.RESOLVED.value]:
+        # Get or create conversation
+        conversation = db.query(WhatsAppConversation).filter(
+            WhatsAppConversation.recovery_case_id == case_id
+        ).first()
+
+        if not conversation:
+            conversation = WhatsAppConversation(
+                id=uuid4(),
+                applicant_id=case.applicant_id,
+                recovery_case_id=case_id,
+                channel="whatsapp_simulator",
+                status="open",
+                is_simulation=True,
+            )
+            db.add(conversation)
+            db.flush()
+
+        # Create initial agent message
+        initial_msg = create_initial_agent_message(
+            case_id=str(case_id),
+            applicant_id=str(case.applicant_id),
+            applicant_first_name=applicant_first_name,
+            reason_code=kyc_result.reason_code,
+            recovery_state=recovery_orchestrator._map_decision_to_recovery_state(decision.decision, decision.next_action),
+            fraud_risk=fraud_risk,
+            last_known_step=last_known_step,
+        )
+
+        # Check guardrails
+        guard = get_message_guard(db)
+        allowed, reason = guard.check_all_guards(
+            case=case,
+            conversation_id=str(conversation.id),
+            applicant_id=str(case.applicant_id),
+            idempotency_key=initial_msg.idempotency_key,
+            is_reminder=False,
+        )
+
+        if allowed:
+            # Create message
+            message = WhatsAppMessage(
+                id=uuid4(),
+                conversation_id=conversation.id,
+                applicant_id=case.applicant_id,
+                direction="outbound",
+                sender_type="agent",
+                message_type=initial_msg.message_type,
+                content=initial_msg.content,
+                action_key=initial_msg.action_key,
+                template_key=initial_msg.template_key,
+                delivery_status="simulated",
+                idempotency_key=initial_msg.idempotency_key,
+                is_simulation=True,
+            )
+            db.add(message)
+
+            # Update case state jika detected -> agent_contacted
+            if case.state == RecoveryState.DETECTED.value:
+                case.state = RecoveryState.AGENT_CONTACTED.value
+
+            # Recovery action for message
+            msg_action = RecoveryAction(
+                recovery_case_id=case.id,
+                action_type="send_agent_message",
+                from_state=RecoveryState.DETECTED.value,
+                to_state=case.state,
+                metadata={"template_key": initial_msg.template_key, "idempotency_key": initial_msg.idempotency_key},
+            )
+            db.add(msg_action)
+
+            message_sent = True
+            message_response = {
+                "message_id": str(message.id),
+                "content": message.content,
+                "action_key": message.action_key,
+                "template_key": message.template_key,
+            }
 
     db.commit()
 
@@ -333,8 +433,11 @@ def auto_process_recovery(
         "case_id": str(case_id),
         "kyc_classification": kyc_result.model_dump(),
         "fraud_assessment": fraud_result.model_dump(),
-        "recovery_decision": recovery_decision.model_dump(),
+        "recovery_decision": decision.model_dump(),
+        "agent_message": agent_response.__dict__ if hasattr(agent_response, '__dict__') else str(agent_response),
         "case_state": case.state,
+        "initial_message_sent": message_sent,
+        "initial_message": message_response,
         "is_simulation": True,
     }
 
