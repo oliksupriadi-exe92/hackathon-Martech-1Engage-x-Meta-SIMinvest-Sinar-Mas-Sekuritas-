@@ -211,6 +211,7 @@ export interface RecoveryCaseDetail {
   messages: WhatsAppMessage[];
   recovery_actions: RecoveryAction[];
   audit_logs: AuditLog[];
+  funnel_events?: FunnelEvent[];
   created_at: string;
   updated_at: string;
 }

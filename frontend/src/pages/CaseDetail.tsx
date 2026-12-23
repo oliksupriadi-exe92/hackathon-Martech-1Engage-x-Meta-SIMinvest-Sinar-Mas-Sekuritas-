@@ -1,14 +1,16 @@
 /** Case Detail Page */
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { SimulationBanner, RecoveryStatusBadge, PriorityBadge, RiskBadge, ReasonTag, RecoveryScoreCard, FraudShieldPanel, ChatBubble, ChatActionButtons, UploadSimulation, Timeline, StaffDecisionModal, EmptyErrorState, convertToTimelineItems } from '@/components/common';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs';
 import { useRecoveryCase, useSimulatorWebhook, useApplicants } from '@/hooks/useApi';
-import { cn, formatDateTime, getRecoveryStateLabel, getPriorityLabel, getRiskLabel } from '@/utils/helpers';
-import type { RecoveryCaseDetail, ApplicantListItem, RecoveryState, FraudRisk } from '@/types/api';
+import { api } from '@/services/api';
+import { cn, formatDateTime, getApplicantStatusClasses, getApplicantStatusLabel, getRecoveryStateLabel, getPriorityLabel, getRiskLabel } from '@/utils/helpers';
+import type { RecoveryCaseDetail, ApplicantListItem, RecoveryState, FraudRisk, FunnelEvent } from '@/types/api';
 import { ArrowLeft, AlertCircle, CheckCircle, XCircle, Clock, Shield, User, Mail, Phone, FileText, RefreshCw } from 'lucide-react';
 
 export function CaseDetail() {
@@ -19,6 +21,14 @@ export function CaseDetail() {
   const { execute: sendWebhook, loading: sending } = useSimulatorWebhook();
 
   const applicant = applicants?.items?.find((a: ApplicantListItem) => a.id === recoveryCase?.applicant.id);
+  const [funnelEvents, setFunnelEvents] = useState<FunnelEvent[]>([]);
+
+  useEffect(() => {
+    if (!recoveryCase?.applicant?.id) return;
+    api.getApplicantFunnelEvents(recoveryCase.applicant.id).then((res) => {
+      setFunnelEvents((res.events || []) as FunnelEvent[]);
+    });
+  }, [recoveryCase?.applicant?.id]);
 
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [showStaffModal, setShowStaffModal] = useState(false);
@@ -91,7 +101,7 @@ export function CaseDetail() {
         </Button>
         <div className="flex-1">
           <h1 className="text-2xl font-bold text-slate-900">Detail Kasus Recovery</h1>
-          <p className="text-slate-500 mt-1">ID: {recoveryCase.id}</p>
+          <p className="text-slate-500 mt-1">Case: {recoveryCase.case_ref}</p>
         </div>
         <Button variant="secondary" onClick={refetchCase} disabled={caseLoading} leftIcon={<RefreshCw className="h-4 w-4" />}>
           Refresh
@@ -121,7 +131,7 @@ export function CaseDetail() {
           value={getRiskLabel(recoveryCase.fraud_risk)}
           icon={<Shield className="h-5 w-5" />}
           iconColor={recoveryCase.fraud_risk === 'high' ? 'bg-red-100 text-red-600' : recoveryCase.fraud_risk === 'medium' ? 'bg-amber-100 text-amber-600' : 'bg-emerald-100 text-emerald-600'}
-          badge={<RiskBadge level={recoveryCase.fraud_risk} />}
+          badge={<RiskBadge level={recoveryCase.fraud_risk} internal showLabel />}
         />
         <SummaryCard
           title="Recovery Score"
@@ -158,6 +168,7 @@ export function CaseDetail() {
                       <InfoRow label="Nama Lengkap" value={applicant.full_name} icon={<User className="h-4 w-4" />} />
                       <InfoRow label="Email" value={applicant.email} icon={<Mail className="h-4 w-4" />} />
                       <InfoRow label="Telepon" value={applicant.phone || '-'} icon={<Phone className="h-4 w-4" />} />
+                      <InfoRow label="Status Pendaftar" value={getApplicantStatusLabel(applicant.status)} icon={<Badge variant="neutral" className={getApplicantStatusClasses(applicant.status)}>{getApplicantStatusLabel(applicant.status)}</Badge>} />
                       <InfoRow label="Dibuat" value={formatDateTime(applicant.created_at)} icon={<Clock className="h-4 w-4" />} />
                     </>
                   )}
@@ -339,7 +350,7 @@ export function CaseDetail() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <Timeline items={buildTimelineItems(recoveryCase)} />
+              <Timeline items={buildTimelineItems({ ...recoveryCase, funnel_events: funnelEvents })} />
             </CardContent>
           </Card>
         </TabsContent>
@@ -505,7 +516,7 @@ function handleChatAction(action: string) {
 
 function buildTimelineItems(recoveryCase: RecoveryCaseDetail) {
   return convertToTimelineItems(
-    [],
+    recoveryCase.funnel_events || [],
     recoveryCase.messages || [],
     recoveryCase.recovery_actions || [],
     recoveryCase.audit_logs || []

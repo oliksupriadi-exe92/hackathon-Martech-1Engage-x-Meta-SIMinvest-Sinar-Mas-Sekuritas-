@@ -316,7 +316,7 @@ feat(phase4): implement AI Agent & WhatsApp Simulator backend
 ### Urutan Halaman (per UI_DEMO.md)
 1. Dashboard Funnel ✅ SELESAI
 2. Daftar Kasus Recovery dengan filter ✅ SELESAI
-3. Detail Kasus (alasan, Recovery Score, Fraud Risk, timeline pesan) — TODO
+3. Detail Kasus (alasan, Recovery Score, Fraud Risk, timeline pesan) ✅ SELESAI
 4. WhatsApp Simulator — TODO
 5. Recovery Queue untuk staf — TODO
 6. Laporan Dampak — TODO
@@ -342,6 +342,19 @@ Yang Telah Diselesaikan:
 - [x] `CaseTable.tsx`: kolom Status = applicant `status` (via `getApplicantStatusClasses`/`getApplicantStatusLabel`); kolom Recovery State via `RecoveryStatusBadge`; Alasan via `ReasonTag`; Priority via `PriorityBadge`; Risk (internal) via `RiskBadge internal={true}` hanya untuk role `cs_kyc_staff`
 - [x] `npm run build` ✅ lolos (tsc + vite)
 
+### Halaman 3 — Detail Kasus ✅ SELESAI
+**Tanggal:** 2026-12-23
+
+Yang Telah Diselesaikan:
+- [x] `CaseDetail.tsx`: header menampilkan `case_ref` (CASE-005) bukan UUID `id`, sesuai UI_DEMO.md (case_ref = ID utama yang terlihat)
+- [x] `CaseDetail.tsx`: Info Pendaftar menampilkan applicant `status` (`first_transaction_pending`) secara eksplisit dengan badge berwarna, sesuai aturan APP-005 (membedakan status applicant dari recovery state)
+- [x] `CaseDetail.tsx`: `RiskBadge` dengan `internal={true}` untuk Fraud Risk (tampil "(internal) Rendah/Sedang/Tinggi"), hanya untuk staf
+- [x] `CaseDetail.tsx`: Timeline menggabungkan `funnel_events` + `whatsapp_messages` + `recovery_actions` + `audit_logs` secara kronologis; item internal (staff/system/audit) ditandai badge "Internal" dan surface beda
+- [x] `CaseDetail.tsx`: mengambil `funnel_events` terpisah via `GET /applicants/{id}/funnel-events` karena detail endpoint tidak menyertakannya
+- [x] `RecoveryScoreCard` sudah pakai `isSimulation={true}` → menampilkan label "Skor simulasi/asumsi"
+- [x] `types/api.ts`: tambah field opsional `funnel_events?: FunnelEvent[]` pada `RecoveryCaseDetail`
+- [x] `npm run build` ✅ lolos (tsc + vite)
+
 ### Cara Menjalankan & Test
 ```powershell
 # Backend (terminal 1)
@@ -355,7 +368,7 @@ uvicorn app.main:app --reload --port 8000
 cd frontend
 npm install
 npm run dev
-# Buka http://localhost:5173 → Dashboard Funnel → klik kartu tahap atau sidebar "Kasus Recovery"
+# Buka http://localhost:5173 → Dashboard Funnel → klik kartu tahap atau sidebar "Kasus Recovery" → klik baris kasus → Detail Kasus
 
 # Verifikasi build
 cd frontend
@@ -363,6 +376,7 @@ npm run build
 ```
 
 ### Masalah Terbuka / Next Steps
-- [ ] Halaman 3: Detail Kasus — tampilkan `case_ref` (bukan UUID), applicant `status` (first_transaction_pending), recovery state, alasan, Recovery Score, Fraud Risk, timeline pesan
-- [ ] Halaman 4-6: WhatsApp Simulator, Recovery Queue, Laporan Dampak
+- [ ] Halaman 4: WhatsApp Simulator
+- [ ] Halaman 5: Recovery Queue untuk staf (RecoveryQueueTable)
+- [ ] Halaman 6: Laporan Dampak (ImpactCard, BeforeAfterFunnel dengan "Belum tersedia" untuk AFTER)
 - [ ] Non-existent endpoint yang dipanggil frontend (GET /recovery-cases, POST /simulator/classify|fraud|orchestrate, GET /dashboard/funnel-comparison, POST /simulator/kyc-rejected) perlu disesuaikan sebelum halaman terkait digunakan
