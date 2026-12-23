@@ -1,6 +1,6 @@
 """Fallback aman untuk FraudShield ketika engine gagal."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from app.schemas.fraudshield import (
     FraudClassification,
     FraudNextAction,
@@ -33,7 +33,7 @@ def safe_assess_fraudshield(request, error: Exception | None = None) -> FraudShi
         signals=[],
         next_action=FraudNextAction.NEEDS_HUMAN_REVIEW,
         rule_version="fallback",
-        checked_at=datetime.utcnow(),
+        checked_at=datetime.now(timezone.utc),
         is_simulation=True,
     )
 

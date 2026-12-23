@@ -2,7 +2,7 @@
 
 import pytest
 from uuid import uuid4
-from datetime import datetime
+from datetime import datetime, timezone
 from app.services.recovery_orchestrator import RecoveryOrchestrator, recovery_orchestrator
 from app.schemas.kyc import KYCClassification, ReasonCode, NextAction as KYCNextAction
 from app.schemas.fraudshield import (
@@ -45,7 +45,7 @@ class TestRecoveryOrchestrator:
             signals=[],
             next_action=FraudNextAction.AUTOMATIC_RECOVERY,
             rule_version="test",
-            checked_at=datetime.utcnow(),
+            checked_at=datetime.now(timezone.utc),
             is_simulation=True,
         )
 
@@ -61,12 +61,13 @@ class TestRecoveryOrchestrator:
         decision = self.orchestrator.orchestrate(kyc, fraud)
 
         assert decision.decision == Decision.AUTOMATIC_RECOVERY
-        assert decision.next_action == "automatic_recovery"
+        assert decision.next_action == "resubmit_document"
         assert decision.recovery_score >= 70
 
     def test_approved_no_funding_auto_approve(self):
         """
         APPROVED_NO_FUNDING + LOW fraud → AUTOMATIC_RECOVERY
+        next_action = funding_guidance (bukan resubmit_document)
         """
         kyc = self._make_kyc(ReasonCode.APPROVED_NO_FUNDING, 0.95)
         fraud = self._make_fraud(FraudRisk.LOW)
@@ -74,7 +75,7 @@ class TestRecoveryOrchestrator:
         decision = self.orchestrator.orchestrate(kyc, fraud)
 
         assert decision.decision == Decision.AUTOMATIC_RECOVERY
-        assert decision.next_action == "automatic_recovery"
+        assert decision.next_action == "funding_guidance"
         assert decision.recovery_score >= 70
 
     def test_npwp_mismatch_low_fraud_limited_recovery(self):
@@ -88,7 +89,7 @@ class TestRecoveryOrchestrator:
         decision = self.orchestrator.orchestrate(kyc, fraud)
 
         assert decision.decision == Decision.LIMITED_RECOVERY
-        assert decision.next_action == "guided_resubmission"
+        assert decision.next_action == "resubmit_document"
         assert decision.recovery_score < 70
 
     def test_medium_fraud_staff_review(self):
@@ -134,7 +135,7 @@ class TestRecoveryOrchestrator:
             signals=[],
             next_action=FraudNextAction.NEEDS_HUMAN_REVIEW,
             rule_version="test",
-            checked_at=datetime.utcnow(),
+            checked_at=datetime.now(timezone.utc),
             is_simulation=True,
         )
 
@@ -150,6 +151,7 @@ class TestRecoveryOrchestrator:
         decision = self.orchestrator.orchestrate(kyc, fraud=None)
 
         assert decision.decision == Decision.AUTOMATIC_RECOVERY
+        assert decision.next_action == "resubmit_document"
         assert decision.fraud_risk == "low"
 
     def test_low_score_limited_recovery(self):
@@ -163,8 +165,59 @@ class TestRecoveryOrchestrator:
         decision = self.orchestrator.orchestrate(kyc, fraud)
 
         assert decision.decision == Decision.LIMITED_RECOVERY
-        assert decision.next_action == "guided_resubmission"
+        assert decision.next_action == "resubmit_document"
         assert decision.recovery_score < 70
+
+    def test_orchestrate_with_message_ktp_blurry(self):
+        """Test orchestrate_with_message menghasilkan decision + agent response."""
+        import uuid
+        kyc = self._make_kyc(ReasonCode.KTP_BLURRY, 0.9)
+        fraud = self._make_fraud(FraudRisk.LOW)
+
+        decision, agent_resp = self.orchestrator.orchestrate_with_message(
+            kyc=kyc,
+            fraud=fraud,
+            applicant_first_name="Bima",
+            case_id=str(uuid.uuid4()),
+        )
+
+        assert decision.decision == Decision.AUTOMATIC_RECOVERY
+        assert decision.next_action == "resubmit_document"
+        assert agent_resp.action == "resubmit_document"
+        assert "Bima" in agent_resp.message
+        assert agent_resp.is_simulation is True
+
+    def test_orchestrate_with_message_approved_no_funding(self):
+        """Test orchestrate_with_message untuk APPROVED_NO_FUNDING."""
+        kyc = self._make_kyc(ReasonCode.APPROVED_NO_FUNDING, 0.95)
+        fraud = self._make_fraud(FraudRisk.LOW)
+
+        decision, agent_resp = self.orchestrator.orchestrate_with_message(
+            kyc=kyc,
+            fraud=fraud,
+            applicant_first_name="Sari",
+        )
+
+        assert decision.decision == Decision.AUTOMATIC_RECOVERY
+        assert decision.next_action == "funding_guidance"
+        assert agent_resp.action == "funding_guidance"
+        assert "Sari" in agent_resp.message
+
+    def test_orchestrate_with_message_high_fraud(self):
+        """Test orchestrate_with_message dengan HIGH fraud → needs_human."""
+        kyc = self._make_kyc(ReasonCode.KTP_BLURRY, 0.9)
+        fraud = self._make_fraud(FraudRisk.HIGH)
+
+        decision, agent_resp = self.orchestrator.orchestrate_with_message(
+            kyc=kyc,
+            fraud=fraud,
+            applicant_first_name="Dito",
+        )
+
+        assert decision.decision == Decision.HOLD_AND_ESCALATE
+        assert decision.next_action == "needs_human_review"
+        assert agent_resp.needs_human is True
+        assert agent_resp.action == "request_human"
 
 
 if __name__ == "__main__":

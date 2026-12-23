@@ -92,12 +92,15 @@ class Weights:
 
 
 # Base recoverability per reason_code (simulasi)
-BASE_RECOVERABILITY = {
-    "KTP_BLURRY": 85,
-    "SELFIE_BLURRY": 80,
-    "NPWP_MISMATCH": 60,
-    "BANK_INFO_MISMATCH": 55,
-    "KYC_STUCK": 70,
-    "APPROVED_NO_FUNDING": 75,
-    "FUNDED_NO_FIRST_TRANSACTION": 65,
+# Gunakan ReasonCode enum sebagai key untuk type safety
+from app.schemas.kyc import ReasonCode
+
+BASE_RECOVERABILITY: dict[ReasonCode, int] = {
+    ReasonCode.KTP_BLURRY: 85,
+    ReasonCode.SELFIE_BLURRY: 80,
+    ReasonCode.NPWP_MISMATCH: 60,
+    ReasonCode.BANK_INFO_MISMATCH: 55,
+    ReasonCode.KYC_STUCK: 70,
+    ReasonCode.APPROVED_NO_FUNDING: 75,
+    ReasonCode.FUNDED_NO_FIRST_TRANSACTION: 65,
 }

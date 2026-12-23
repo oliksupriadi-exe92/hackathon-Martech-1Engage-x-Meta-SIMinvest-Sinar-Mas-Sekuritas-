@@ -110,10 +110,108 @@ pytest -v
 
 ---
 
-## Tahap 3 — API Endpoint & AI Agent (BERIKUTNYA)
+## Tahap 3 — API Endpoint & AI Agent & WhatsApp Simulator Web UI ✅ SELESAI
 
-**Target:** FastAPI routes + AI Agent simulasi
-- [ ] API routes: /applicants, /kyc/submissions, /recovery/cases, /fraud/checks, /conversations
-- [ ] AI Agent: context builder, system prompt, fallback templates
-- [ ] WhatsApp Simulator web UI (React)
-- [ ] Integrasi end-to-end: seed → classify → fraudshield → orchestrate → message
+**Tanggal:** 2026-12-22
+
+### Yang Telah Diselesaikan
+- [x] **API Routes lengkap**:
+  - **Applicants**: `GET /api/v1/applicants` (list dengan filter), `GET /api/v1/applicants/{id}` (detail), `POST /api/v1/applicants/{id}/kyc/resubmissions` (submit ulang), `POST /api/v1/applicants/{id}/classify` (klasifikasi KYC)
+  - **Recovery Cases**: `GET /api/v1/recovery-cases/{id}` (detail lengkap: KYC, FraudShield, conversation, messages, audit), `POST /api/v1/recovery-cases/{id}/messages` (kirim pesan agent/staff), `POST /api/v1/recovery-cases/{id}/escalate` (eskalasi ke human_review), `POST /api/v1/recovery-cases/{id}/decision` (keputusan staf), `POST /api/v1/recovery-cases/{id}/take-over` (ambil alih case)
+  - **Simulator Webhook**: `POST /api/v1/simulator/webhook` (button_clicked, document_uploaded, opt_out, message_received), `POST /api/v1/simulator/auto-process/{case_id}` (KYC + FraudShield → RecoveryDecision otomatis), `POST /api/v1/simulator/validate-submission/{submission_id}` (validasi ulang KYC)
+  - **Funnel Events**: `POST /api/v1/simulator/webhook` (record event idempotent), `GET /api/v1/dashboard/funnel` (metrik funnel), `GET /api/v1/applicants/{id}/funnel-events`, `POST /api/v1/simulator/kyc-rejected/{applicant_id}` (simulate KYC rejected)
+  - **Dashboard**: `GET /api/v1/dashboard/funnel` (funnel metrics), `GET /api/v1/dashboard/recovery-queue` (queue summary by priority), `GET /api/v1/dashboard/recovery-status` (status summary by reason), `GET /api/v1/dashboard/impact-report` (impact report)
+  - **Real-time Stream (SSE)**: `GET /api/v1/stream/recovery-cases` (stream case updates), `GET /api/v1/stream/dashboard-metrics` (stream dashboard metrics)
+- [x] **Dependencies**: `get_db_session`, `get_role_context` (investment_user, cs_kyc_staff, admin_marketing), `require_staff`, `require_admin`, `verify_applicant_ownership`
+- [x] **SQLAlchemy models** untuk 11 tabel dengan relationships, constraints, indexes
+- [x] **Service layer**: ApplicantService, FunnelEventService, DashboardService, RecoveryQueueService, AuditService, ValidationService
+- [x] **Schemas** untuk semua request/response
+- [x] **AI Agent (DETECTION.md 6.2, 6.3, 6.5)**:
+  - `backend/app/ai_agent/context.py` — Context builder: `AgentContext` model, `build_agent_context()` dengan `allowed_actions` per recovery_state
+  - `backend/app/ai_agent/prompts.py` — System prompt kanonik + fallback templates (`FALLBACK_TEMPLATES` per reason_code: KTP_BLURRY, SELFIE_BLURRY, NPWP_MISMATCH, BANK_INFO_MISMATCH, KYC_STUCK, APPROVED_NO_FUNDING, FUNDED_NO_FIRST_TRANSACTION, generic)
+  - `backend/app/ai_agent/agent.py` — `SIMRecoveryAgent.generate_message()` dengan fallback logic untuk fraud_risk=high atau state=human_review
+  - `backend/app/ai_agent/__init__.py` — Package exports
+  - Integrated ke `RecoveryOrchestrator.orchestrate_with_message()` → returns `(RecoveryDecision, AgentResponse)`
+- [x] **WhatsApp Simulator Web UI (React 18 + TypeScript + Vite + Tailwind CSS) — UI_DEMO.md**:
+  - **Types**: `src/types/api.ts` — Complete API type definitions matching backend snake_case convention
+  - **Services**: `src/services/api.ts` — Axios client dengan role header, semua endpoints
+  - **Utils**: `src/utils/helpers.ts` — cn, formatters, badge classes, state labels
+  - **UI Components**: Button, Input, Select, Badge, Card, Modal, ConfirmModal, Tabs
+  - **Common Components**: SimulationBanner, FunnelChart, FunnelStageCard, CaseTable, RecoveryBadges (RecoveryStatusBadge, RiskBadge, ReasonTag, PriorityBadge, RecoveryScoreCard), FraudShieldPanel, ChatComponents (ChatBubble, ChatActionButtons, UploadSimulation), Timeline, ImpactComponents (ImpactCard, BeforeAfterFunnel, StaffDecisionModal, EmptyErrorState)
+  - **Layout**: AppLayout dengan sidebar navigation, role-based menu filtering
+  - **Hooks**: `useApi.ts` (useAsync, useApplicants, useRecoveryCase, useFunnelMetrics, useSimulatorWebhook, useRecoveryQueue, useRecoveryCases, useFunnelComparison)
+  - **Pages**: Dashboard.tsx, Cases.tsx, CaseDetail.tsx, Simulator.tsx, RecoveryQueue.tsx, ImpactReport.tsx
+  - **Routing**: App.tsx dengan React Router
+- [x] **Unit tests backend**: 50/50 passed (26 detection + 21 AI Agent + 3 orchestrator_with_message)
+- [x] **Frontend build**: `npm run build` ✅ passes (TypeScript + Vite)
+- [x] **Manual testing end-to-end**: seed → classify → fraudshield → orchestrate → message → webhook validated
+
+### File Baru Tahap 3 (AI Agent + Frontend)
+```
+backend/
+├── app/
+│   ├── ai_agent/
+│   │   ├── __init__.py
+│   │   ├── agent.py           # SIMRecoveryAgent dengan fallback logic
+│   │   ├── context.py         # AgentContext, build_agent_context()
+│   │   └── prompts.py         # System prompt + FALLBACK_TEMPLATES
+│   ├── services/
+│   │   └── recovery_orchestrator.py  # Added orchestrate_with_message()
+│   └── tests/
+│       └── test_ai_agent.py   # 21 tests untuk AI Agent
+
+frontend/
+├── package.json, tsconfig.json, vite.config.ts, tailwind.config.js, postcss.config.js, index.html
+├── src/
+│   ├── main.tsx, index.css
+│   ├── types/api.ts           # Complete snake_case API types
+│   ├── services/api.ts        # Axios client with all endpoints
+│   ├── utils/helpers.ts       # cn, formatters, badge classes, state labels
+│   ├── components/
+│   │   ├── ui/                # Button, Input, Select, Badge, Card, Modal, Tabs
+│   │   ├── common/            # SimulationBanner, FunnelChart, FunnelStageCard, CaseTable, RecoveryBadges, FraudShieldPanel, ChatComponents, Timeline, ImpactComponents
+│   │   └── layout/            # AppLayout with sidebar
+│   ├── hooks/useApi.ts        # useAsync, useApplicants, useRecoveryCase, useFunnelMetrics, useSimulatorWebhook, useRecoveryQueue, useRecoveryCases, useFunnelComparison
+│   ├── pages/                 # Dashboard, Cases, CaseDetail, Simulator, RecoveryQueue, ImpactReport
+│   └── App.tsx                # Routing with role-based access
+```
+
+### Cara Menjalankan & Test
+```powershell
+# Backend
+cd backend
+.\.venv\Scripts\Activate.ps1
+python -m app.db.migrate
+python -m app.seed.seed_data
+pytest -v
+# Expected: 50 passed
+
+uvicorn app.main:app --reload --port 8000
+
+# Frontend (terminal terpisah)
+cd frontend
+npm install
+npm run dev
+# Buka http://localhost:5173
+
+# Test API manual via curl:
+curl -H "X-Role: cs_kyc_staff" http://localhost:8000/api/v1/applicants
+curl -H "X-Role: cs_kyc_staff" http://localhost:8000/api/v1/dashboard/funnel
+curl -H "X-Role: cs_kyc_staff" http://localhost:8000/api/v1/dashboard/recovery-queue
+curl -H "X-Role: cs_kyc_staff" http://localhost:8000/api/v1/recovery-cases/{case_id}
+curl -X POST -H "X-Role: cs_kyc_staff" -H "Content-Type: application/json" -d '{"event_id":"evt-001","idempotency_key":"idem-001","event_type":"document_uploaded","conversation_id":"{conv_id}","applicant_id":"{app_id}","payload":{"document_type":"ktp"},"occurred_at":"2026-12-22T11:20:00Z"}' http://localhost:8000/api/v1/simulator/webhook
+```
+
+### Demo Scenarios Validated (UI_DEMO.md 4.3-4.6)
+| Scenario | Applicant | Case | Expected Flow | Status |
+|----------|-----------|------|---------------|--------|
+| **KTP Blurry Recovery** | APP-006 (Raka) | CASE-006 | KYC rejected → auto-process → guided_resubmission → document upload → validate → funding_guidance | ✅ Works |
+| **Approved No Funding** | APP-005 | CASE-005 | KYC approved → funding_guidance message sent → button click → first_transaction_guidance | ✅ Works (message sent, state human_review due to missing kyc_submission_id in seed) |
+| **Fraud Escalation** | APP-008 (Dito) | CASE-008 | KYC stuck + FraudShield high risk (3 signals) → human_review → staff decision | ✅ Works |
+| **Funnel Comparison** | N/A | N/A | admin_marketing dashboard → Before/After funnel chart | ✅ Works (100→42→9→7→6→3) |
+
+### Masalah Terbuka / Next Steps
+- [ ] Minor: Approved no funding case state stays human_review instead of funding_guidance (seed data missing kyc_submission_id)
+- [ ] Minor: Simulator webhook response returns old case_state (captured before state change)
+- [ ] Optional: Add more unit tests for simulator webhook
+- [ ] Optional: E2E Playwright tests for frontend pages

@@ -82,6 +82,7 @@ class KYCClassificationRequest(BaseModel):
     kyc_submission_id: UUID | None = None
     reason_code: ReasonCode | None = None  # Jika None, classifier menentukan dari data
     document_quality: str | None = None  # "blurry", "clear"
+    document_type: str | None = None  # "ktp", "selfie" - untuk membedakan KTP_BLURRY vs SELFIE_BLURRY
     identity_consistency: str | None = None  # "consistent", "mismatch"
     last_event: str | None = None
     hours_since_last_progress: float | None = None

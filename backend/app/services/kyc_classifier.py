@@ -71,7 +71,9 @@ class KYCClassifier:
         """
         # Cek kualitas dokumen
         if request.document_quality == "blurry":
-            # Default ke KTP_BLURRY, bisa diperluas dengan logika lebih lanjut
+            # Bisa KTP_BLURRY atau SELFIE_BLURRY tergantung document_type
+            if request.document_type == "selfie":
+                return ReasonCode.SELFIE_BLURRY
             return ReasonCode.KTP_BLURRY
 
         # Cek konsistensi identitas

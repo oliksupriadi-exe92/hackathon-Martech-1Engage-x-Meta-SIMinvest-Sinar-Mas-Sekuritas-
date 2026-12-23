@@ -89,23 +89,16 @@ class FraudShieldRules:
 
         return signals, trigger_code
 
-    def _determine_primary_trigger(self, signals: list[FraudSignal]) -> FraudTriggerCode | None:
-        """Tentukan trigger code utama berdasarkan severity."""
-        if not signals:
-            return None
-
-        severity_order = {"critical": 3, "warning": 2, "info": 1}
-        return max(signals, key=lambda s: severity_order.get(s.severity, 0)).code
-
-    def classify_fraud_risk(self, signals: list[FraudSignal]) -> FraudRisk:
+    def classify_fraud_risk(self, signals: list[FraudSignal], reason_code: str | None = None) -> FraudRisk:
         """
         Klasifikasikan fraud_risk berdasarkan kombinasi sinyal.
 
         Logika (DETECTION.md 3.4):
-        - Data insufficient → needs_more_information
-        - Multiple identity signals → possible_identity_fraud_indicator
-        - Only quality/simple mismatch → correctable_data_issue
-        - Else → needs_more_information
+        - No signals + quality reason_code → LOW
+        - No signals + non-quality reason_code → LOW (but classification will be needs_more_information)
+        - Multiple identity signals → HIGH
+        - Single identity signal → MEDIUM
+        - Only quality signals → LOW
         """
         if not signals:
             return FraudRisk.LOW
@@ -120,16 +113,22 @@ class FraudShieldRules:
         ]
 
         identity_signal_count = sum(1 for s in signals if s.code in identity_signals)
-        quality_only = all(s.code not in identity_signals for s in signals)
 
         if identity_signal_count >= 2:
             return FraudRisk.HIGH
         elif identity_signal_count == 1:
             return FraudRisk.MEDIUM
-        elif quality_only:
-            return FraudRisk.LOW
         else:
             return FraudRisk.LOW
+
+    def _determine_primary_trigger(self, signals: list[FraudSignal]) -> FraudTriggerCode | None:
+        """Tentukan trigger code utama berdasarkan severity."""
+        if not signals:
+            return None
+
+        severity_order = {"critical": 3, "warning": 2, "info": 1}
+        return max(signals, key=lambda s: severity_order.get(s.severity, 0)).code
+
 
     def determine_classification_and_action(
         self,
@@ -162,7 +161,9 @@ class FraudShieldRules:
         quality_only = all(s.code not in identity_signals for s in signals)
 
         # Quality-related reason codes yang bisa auto-recovery
-        quality_reason_codes = ("KTP_BLURRY", "SELFIE_BLURRY", "NPWP_MISMATCH", "BANK_INFO_MISMATCH")
+        # APPROVED_NO_FUNDING dan FUNDED_NO_FIRST_TRANSACTION juga auto-recovery saat fraud_risk=LOW
+        quality_reason_codes = ("KTP_BLURRY", "SELFIE_BLURRY", "NPWP_MISMATCH", "BANK_INFO_MISMATCH",
+                                "APPROVED_NO_FUNDING", "FUNDED_NO_FIRST_TRANSACTION")
         is_quality_reason = reason_code in quality_reason_codes if reason_code else False
 
         if not signals:

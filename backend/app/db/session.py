@@ -32,3 +32,9 @@ def check_db_connection() -> tuple[bool, str | None]:
         return True, None
     except Exception as exc:  # noqa: BLE001
         return False, str(exc)
+
+
+def init_db() -> None:
+    """Initialize database - create all tables."""
+    from app.db.models import Base
+    Base.metadata.create_all(bind=engine)

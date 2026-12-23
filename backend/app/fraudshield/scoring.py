@@ -1,6 +1,6 @@
 """Fraud scoring dan risk classification untuk FraudShield."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from app.schemas.fraudshield import (
     FraudClassification,
     FraudNextAction,
@@ -31,12 +31,13 @@ class FraudShieldScorer:
         # Evaluasi rules
         signals, trigger_code = self.rules.evaluate(request)
 
-        # Klasifikasikan fraud_risk
-        fraud_risk = self.rules.classify_fraud_risk(signals)
-
-        # Tentukan classification dan next_action
         # Gunakan reason_code dari request jika ada untuk mendeteksi simple mismatch
         reason_code = getattr(request, "reason_code", None)
+
+        # Klasifikasikan fraud_risk
+        fraud_risk = self.rules.classify_fraud_risk(signals, reason_code)
+
+        # Tentukan classification dan next_action
         classification, next_action = self.rules.determine_classification_and_action(
             signals, fraud_risk, reason_code
         )
@@ -51,7 +52,7 @@ class FraudShieldScorer:
             signals=signals,
             next_action=next_action,
             rule_version=self.rules.rule_version,
-            checked_at=datetime.utcnow(),
+            checked_at=datetime.now(timezone.utc),
             is_simulation=self.rules.is_simulation,
         )
 
