@@ -117,7 +117,7 @@ class ApiClient {
     return response.data;
   }
 
-  async sendMessage(caseId: string, data: { sender_type: 'agent' | 'staff'; content: string; template_key?: string; idempotency_key: string; message_type?: string }): Promise<{ message: string; response: unknown }> {
+  async sendMessage(caseId: string, data: { sender_type: 'agent' | 'staff'; content: string; template_key?: string; idempotency_key?: string; message_type?: string }): Promise<{ message: string; response: unknown }> {
     const response = await this.client.post(`/recovery-cases/${caseId}/messages`, {
       ...data,
       message_type: data.message_type || 'text',

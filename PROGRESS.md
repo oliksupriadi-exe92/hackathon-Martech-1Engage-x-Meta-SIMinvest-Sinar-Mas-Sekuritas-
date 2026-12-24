@@ -309,7 +309,7 @@ feat(phase4): implement AI Agent & WhatsApp Simulator backend
 
 ---
 
-## Tahap 5 — Frontend React + Tailwind per UI_DEMO.md ✅ SELESAI
+## Tahap 5 — Frontend React + Tailwind per UI_DEMO.md 🔄 BERLANJUT
 
 **Tanggal:** 2026-12-23
 
@@ -421,14 +421,15 @@ npm run build
 - [x] `backend/app/demo_reset.py` (baru): `run_demo_reset()` memanggil `run_migrations()` + `run_seed()`, lalu `restore_demo_state()` melakukan UPDATE eksplisit 4 recovery case (CASE-005/006/007/008) dan 4 applicant (APP-005/006/007/008) ke nilai seed. Mengatasi `seed.sql` dengan `ON CONFLICT DO NOTHING` yang tidak mengembalikan state yang berubah selama demo.
 - [x] `backend/app/api/routes_demo.py` (baru): `POST /api/v1/demo/reset`, hanya role `admin_marketing` (`require_admin`), mengembalikan `{ok, message, is_simulation}`.
 - [x] `backend/app/main.py`: import dan `include_router(routes_demo.router)`.
-- [x] `backend/app/schemas/applicant.py`: `ApplicantResponse.model_config = ConfigDict(extra="forbid", from_attributes=True)` — memperbaiki HTTP 500 pada `GET /api/v1/applicants/{id}`. Diverifikasi 200 dengan payload lengkap via TestClient dan uvicorn (port 8001).
-- [x] `frontend/src/services/api.ts`: `resetDemoData()` — ganti role ke `admin_marketing`, POST `/demo/reset`, kembalikan role sebelumnya.
+- [x] `backend/app/schemas/applicant.py`: `ApplicantResponse.model_config = ConfigDict(extra="forbid", from_attributes=True)` — memperbaiki HTTP 500 pada `GET /api/v1/applicants/{id}`. Diverifikasi 200 dengan payload lengkap via TestClient dan uvicorn.
+- [x] `frontend/src/services/api.ts`: `resetDemoData()` — ganti role ke `admin_marketing`, POST `/demo/reset`, kembalikan role sebelumnya. `idempotency_key` pada `sendMessage` jadi opsional (sudah punya fallback internal) agar build TypeScript lolos.
 - [x] `frontend/src/hooks/useApi.ts`: hook `useDemoReset()` dengan loading/error state.
 - [x] `frontend/src/pages/Dashboard.tsx`: tombol "Reset Data Demo" (variant outline) di header, konfirmasi `window.confirm`, loading state, `window.location.reload()` setelah sukses.
 - [x] `README.md`: bagian "Persiapan Demo (Reset Data & Alur Demo)" — reset via CLI dan UI, tabel 4 skenario (A–D) dengan hasil, checklist persiapan demo per PLAN.md §5.
 - [x] Verifikasi 4 skenario demo (semua ✅ BERHASIL): (a) KTP buram APP-006/CASE-006 pulih lewat WhatsApp → kyc_approved, case funding_guidance; (b) APP-005/CASE-005 approved belum transaksi dipandu → first_transaction_guidance → first_transaction_pending; (c) APP-008/CASE-008 indikasi fraud high → Recovery Queue human_review → staff decision resolved; (d) funnel before/after dari data demo: GET /dashboard/funnel = 100→42→9→7→6→3, impact report via admin_marketing.
-- [x] Verifikasi tidak ada istilah dari daftar "dihapus" (CLAUDE.md) di kode maupun UI (staff_review, escalations, FraudRiskBadge, FunnelSummary, ReasonCard, ChatMessage, endpoint /conversations/ dan /escalations/ tidak ditemukan).
+- [x] Verifikasi tidak ada istilah dari daftar "dihapus" (CLAUDE.md) di kode maupun UI.
 - [x] Test backend: `pytest` → 49 passed.
+- [x] Frontend build: `npm run build` → lolos.
 - [x] Verifikasi endpoint reset: 403 untuk cs_kyc_staff, 200 untuk admin_marketing; state APP-005/006/007/008 kembali ke nilai seed.
 
 ### File Baru / Diubah Tahap 6
@@ -454,7 +455,7 @@ cd backend
 .\.venv\Scripts\Activate.ps1
 python -m app.db.migrate
 python -m app.seed.seed_data
-uvicorn app.main:app --reload --port 8000   # kalau port 8000 terkunci, gunakan --port 8001
+uvicorn app.main:app --reload --port 8000
 
 # Frontend (terminal 2)
 cd frontend
@@ -466,9 +467,10 @@ npm run dev
 
 # Test backend
 pytest -v   # Expected: 49 passed
+# Verifikasi build frontend
+cd ../frontend && npm run build
 ```
 
 ### Masalah Terbuka
-- Worker uvicorn lama masih melekat pada port 8000 dari sesi sebelumnya dan tidak dapat dihentikan dari shell ini (isolasi proses). Workaround: gunakan port lain (contoh 8001) atau restart terminal agar port 8000 bebas. Tidak berdampak pada kode.
 - Catatan minor yang sama seperti Tahap 5: state APP-005 tetap `human_review` (seed data belum memiliki `kyc_submission_id` untuk case-nya), bukan `funding_guidance`. Tidak mengganggu alur demo skenario (b) karena dipandu via webhook `first_transaction_guidance`.
 - Optional: tambah unit test untuk simulator webhook dan E2E Playwright untuk frontend.
